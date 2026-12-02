@@ -12,9 +12,10 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 MODEL = "OpenOneRec/OneRec-8B-pro"
 
 
-def load(name=MODEL):
+def load(name=MODEL, attention="sdpa"):
+    """The tokenizer and the model; attention "eager" computes the attention weights, which "sdpa" never forms."""
     tok = AutoTokenizer.from_pretrained(name)
-    model = AutoModelForCausalLM.from_pretrained(name, dtype=torch.bfloat16, device_map="cuda", attn_implementation="sdpa").eval()
+    model = AutoModelForCausalLM.from_pretrained(name, dtype=torch.bfloat16, device_map="cuda", attn_implementation=attention).eval()
     return tok, model
 
 
