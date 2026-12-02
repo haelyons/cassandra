@@ -86,6 +86,26 @@ class Edit:
             h.remove()
 
 
+class Scale:
+    """Within `with`, one neuron's activation is multiplied by `factor` at the positions `where` (a slice of
+    the sequence) of every row."""
+
+    def __init__(self, model, layer, neuron, factor, where):
+        self.model, self.layer, self.neuron, self.factor, self.where = model, layer, neuron, factor, where
+
+    def __enter__(self):
+        def scale(mod, args):
+            x = args[0].clone()
+            x[:, self.where, self.neuron] *= self.factor
+            return (x,)
+
+        self.handle = self.model.model.layers[self.layer].mlp.down_proj.register_forward_pre_hook(scale)
+        return self
+
+    def __exit__(self, *exc):
+        self.handle.remove()
+
+
 class Units:
     """Runs the model and keeps each unit's activation (cassandra/units.py) at every position."""
 
