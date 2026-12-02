@@ -1,6 +1,6 @@
 """Where a run's results are kept: on the machine under ~/data/runs/<script>/<run>/, what of them is
 published, in the HF dataset as <script>/<run>/ with a card that says what the project is and offers the
-labels of the neurons in the dataset's viewer, and the page view/ builds from them, in the HF Space.
+labels of the neurons in the dataset's viewer, and the pages view/ builds from them, in the HF Space.
 """
 
 import os
@@ -10,7 +10,7 @@ from huggingface_hub import CommitOperationAdd, HfApi, hf_hub_download
 
 DATASET = "hal2k/cassandra-data"
 SPACE = "hal2k/cassandra"
-# A static Space serves index.html as it is. It is public; the dataset it is built from is private.
+# A static Space serves its files as they are, index.html first. It is public; the dataset it is built from is private.
 CARD = "---\ntitle: cassandra\nsdk: static\napp_file: index.html\n---\n"
 LABELS = ("neurons", "readers")  # the tables of s_labels, each a config of the dataset's viewer
 VIEWER = f"https://huggingface.co/datasets/{DATASET}/viewer/{LABELS[0]}"
@@ -75,12 +75,13 @@ def upload(src, dst):
     api.upload_folder(folder_path=src, path_in_repo=dst, repo_type="dataset", repo_id=DATASET)
 
 
-def publish(html):
-    """Puts the page in the Space, in one commit, and makes the Space public. The token is put in by the network proxy."""
+def publish(pages):
+    """Puts every file of directory `pages` in the Space, in one commit, and makes the Space public. The token is put
+    in by the network proxy."""
     api = HfApi(token="proxy-injected")
     api.create_repo(SPACE, repo_type="space", space_sdk="static", exist_ok=True)
-    files = [CommitOperationAdd("README.md", CARD.encode()), CommitOperationAdd("index.html", html.encode())]
-    api.create_commit(SPACE, files, commit_message="the page as view/build.py builds it", repo_type="space")
+    files = [CommitOperationAdd("README.md", CARD.encode())] + [CommitOperationAdd(f, f"{pages}/{f}") for f in sorted(os.listdir(pages))]
+    api.create_commit(SPACE, files, commit_message="the pages as view/build.py builds them", repo_type="space")
     api.update_repo_settings(SPACE, private=False, repo_type="space")
 
 

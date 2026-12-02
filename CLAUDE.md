@@ -17,15 +17,16 @@ does not read (s_codebook).
 ## Code
 - `cassandra/` is the core. `scripts/` holds what we run, each named `s_<what>.py`.
 - A script's docstring is its question, then how to run it. Its constants stay in it.
-- `view/` builds one page with Inspect Viz from the HF dataset. It opens with `data.INTRO` (what goes in
-  and out of the model, the ground truth, the data, where we look), with a run of `s_sample` in its slots
-  and the links to the labels in the dataset's viewer; then one plot to a result, titled by its question
-  in the plainest words, its heading the variable and expression it draws, under it what each variable is
-  and its script's docstring. No other prose. `python -m view.build`, then serve `view/dist/`. That output
-  is never committed; `python -m view.build space` puts it in the public HF Space `hal2k/cassandra`.
-- `scratch/` holds the reels page: `s_reel` gathers each chosen neuron's reels, scrolls and first codes from
-  s_units' recordings on the machine, `s_gloss` glosses their captions here, and `python -m scratch.reel <run of
-  s_reel> <run of s_gloss> <dir>` writes the page and its data, which are published as a private claude.ai artifact.
+- `view/` builds two pages from the HF dataset. `index.html`, with Inspect Viz, opens with `data.INTRO` (what
+  goes in and out of the model, the ground truth, the data, where we look), with a run of `s_sample` in its
+  slots, the links to the labels in the dataset's viewer and a link to the reels page; then one plot to a
+  result, titled by its question in the plainest words, its heading the variable and expression it draws,
+  under it what each variable is and its script's docstring. No other prose. `reels.html` (`view/reels.py`)
+  shows each chosen neuron through the videos it fires at most, as their captions glossed (`s_reel`,
+  `s_gloss`), with one user's history on each pole, its readers and its first codes, and the docstrings of
+  its scripts. Both follow the system's light or dark theme until a reader picks one. `python -m view.build`,
+  then serve `view/dist/`. That output is never committed; `python -m view.build space` puts it in the public
+  HF Space `hal2k/cassandra`.
 - `README.md` holds the AI-DECLARATION badge, the links to the Space and the dataset, and where the
   question came from; nothing else.
   The code is under the MIT license (`LICENSE`).

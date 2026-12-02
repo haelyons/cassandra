@@ -1,5 +1,7 @@
-<title>Neuron reels</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neuron reels · cassandra</title>
+<!-- theme -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+SC:wght@400;500&display=swap">
@@ -7,7 +9,7 @@
 /* Layout: one reading column; a neuron is a stack of evidence, its reels first, as a shelf of phone screens. */
 :root {
   --bg: #f3f4f6; --panel: #ffffff; --ink: #15171c; --ink-2: #545a66; --rule: #dcdfe5;
-  --pos: #257de0; --neg: #ec4647; --zero: #c8cbd2; --unseen: #e1e3e8;
+  --pos: #257de0; --neg: #ec4647; --zero: #c8cbd2; --unseen: #e1e3e8; --link: #1d5fc4;
   --screen: #111318; --screen-ink: #eef0f4; --screen-ink-2: #9ba2ae; --screen-rule: #2b2f38;
   /* The phone screen is dark in both themes, so its own two inks are too. */
   --screen-pos: #6aabf1; --screen-neg: #f08a8b;
@@ -19,16 +21,17 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0e0f12; --panel: #16181d; --ink: #e8eaef; --ink-2: #9aa0ad; --rule: #2a2d35;
-    --pos: #338ced; --neg: #eb6263; --zero: #4a4d56; --unseen: #24262c;
+    --pos: #338ced; --neg: #eb6263; --zero: #4a4d56; --unseen: #24262c; --link: #86b4ff;
     --screen: #050608; --screen-ink: #eef0f4; --screen-ink-2: #9ba2ae; --screen-rule: #22252c; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #0e0f12; --panel: #16181d; --ink: #e8eaef; --ink-2: #9aa0ad; --rule: #2a2d35;
-  --pos: #338ced; --neg: #eb6263; --zero: #4a4d56; --unseen: #24262c;
+  --pos: #338ced; --neg: #eb6263; --zero: #4a4d56; --unseen: #24262c; --link: #86b4ff;
   --screen: #050608; --screen-ink: #eef0f4; --screen-ink-2: #9ba2ae; --screen-rule: #22252c; color-scheme: dark;
 }
-body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.55; }
 .wrap { max-width: 1080px; margin: 0 auto; padding-block: 40px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 28px; }
 h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
 h1 { font-size: 2.6rem; line-height: 1.05; font-weight: 700; }
@@ -102,6 +105,11 @@ button:focus-visible, .shelf:focus-visible { outline: 2px solid var(--pos); outl
 .reader .rl { font-family: var(--display); font-size: 1.05rem; }
 .loading { color: var(--ink-2); font-family: var(--mono); font-size: 0.9rem; }
 footer { color: var(--ink-2); font-size: 0.8rem; border-top: 1px solid var(--rule); padding-top: 14px; display: grid; gap: 4px; }
+footer summary { cursor: pointer; font-family: var(--mono); font-size: 0.78rem; padding: 4px 0; }
+footer pre { margin: 2px 0 6px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--rule); font: 0.74rem/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 0.86rem; color: var(--ink-2); }
+.top a { color: var(--link); }
+#theme { font: inherit; font-size: 0.8rem; border: 1px solid var(--rule); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
 .tip { position: fixed; z-index: 20; pointer-events: none; background: var(--panel); color: var(--ink); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; font-size: 0.8rem; line-height: 1.4; max-width: min(340px, calc(100vw - 32px)); box-shadow: 0 6px 24px rgba(0,0,0,0.14); display: grid; gap: 3px; }
 .tip .tv { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .tip .tv b { font-weight: 600; }
@@ -109,8 +117,9 @@ footer { color: var(--ink-2); font-size: 0.8rem; border-top: 1px solid var(--rul
 .tip .tc:lang(zh) { font-family: var(--zh); }
 @media (prefers-reduced-motion: reduce) { .shelf { scroll-behavior: auto; } }
 </style>
-
+</head><body>
 <main class="wrap">
+  <nav class="top"><span><a href="index.html">cassandra: the results</a> · Neuron reels</span><button type="button" id="theme">Dark mode</button></nav>
   <header class="intro">
     <h1>Neuron reels</h1>
     <p>OneRec-8B-Pro never sees a video. It reads each one as three tokens, codes of 8,192 values each, and that is all any of its neurons can respond to. RecIF, the data it is read on here, holds no frames either. The nearest we can come to seeing a video is the caption RecIF gives it, in Chinese; the English beside it is Claude's gloss of that caption.</p>
@@ -260,6 +269,8 @@ function redraw(entry) {
   entry.host.replaceChildren();
   entry.draw(entry.host, w);
 }
+// A theme changed after drawing: the canvas took its colours when it was drawn, so draw again.
+addEventListener("themechange", () => drawn.forEach(entry => { entry.w = 0; redraw(entry); }));
 let resizeTimer = 0;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => drawn.forEach(redraw), 120); });
 
@@ -538,8 +549,8 @@ function fromHash() {
 
 async function load() {
   const status = document.getElementById("status");
-  const r = await fetch("data.json");
-  if (!r.ok) throw new Error(`data.json: ${r.status}`);
+  const r = await fetch("reels.json");
+  if (!r.ok) throw new Error(`reels.json: ${r.status}`);
   const reader = r.body.getReader(), chunks = [];
   let got = 0;
   for (;;) {
@@ -562,9 +573,15 @@ async function load() {
   }
   const f = document.getElementById("foot");
   f.append(el("p", null, `Runs: s_reel ${D.runs.s_reel}, s_gloss ${D.runs.s_gloss}, s_labels ${D.runs.s_labels}, from the recordings of s_units 20261202-f07d219 (chosen neurons) and 20261202-f855dce (readers): 600 trained and 600 held-out users, each history its last 512 videos or fewer.`),
-           el("p", null, "Captions: OpenOneRec-RecIF, pid2caption. English glosses: Claude. Labels: blind readers (s_read), scored on videos they had not seen. Code: haelyons/cassandra, branch visual/reels, scratch/."));
+           el("p", null, "Captions: OpenOneRec-RecIF, pid2caption. English glosses: Claude. Labels: blind readers (s_read), scored on videos they had not seen. Code: haelyons/cassandra, scripts/s_reel.py, scripts/s_gloss.py, view/reels.py and view/reels.html."));
+  for (const [script, text] of Object.entries(D.told)) {
+    const d = el("details"), pre = el("pre", null, text);
+    d.append(el("summary", null, `scripts/${script}.py`), pre);
+    f.append(d);
+  }
   render(fromHash());
   window.addEventListener("hashchange", () => render(fromHash()));
 }
 load().catch(e => { document.getElementById("status").textContent = `The recordings did not load: ${e.message}`; });
 </script>
+</body></html>

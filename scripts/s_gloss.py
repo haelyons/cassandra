@@ -5,7 +5,7 @@ A caption an earlier run of s_gloss glossed, given as a local copy of its gloss.
 
 Runs here, not on a machine. Kept in ~/data/runs/s_gloss/<run>/gloss.json, pid -> gloss.
 
-python -m scratch.s_gloss <local copy of a run of s_reel's reel.json> [<local copy of an earlier run's gloss.json>]
+python -m scripts.s_gloss <local copy of a run of s_reel's reel.json> [<local copy of an earlier run's gloss.json>]
 """
 
 import json

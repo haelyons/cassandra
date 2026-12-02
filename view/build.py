@@ -6,11 +6,13 @@ the end follow the videos it fires for or what was watched lately (s_battery), a
 of a unit predict it on videos it has not seen (s_read), and which later neurons does a chosen neuron move
 (s_reach)? Under each plot stands its script's docstring.
 
-python -m view.build [dir]            writes index.html to dir, view/dist by default, from the runs of RUNS in the HF dataset
-python -m http.server -d view/dist    serves it on http://localhost:8000
-python -m view.build space            puts it in the HF Space instead (cassandra/data.py)
+python -m view.build [dir]            writes index.html, and the reels page (view/reels.py), to dir, view/dist by default,
+                                      from the runs of RUNS in the HF dataset
+python -m http.server -d view/dist    serves them on http://localhost:8000
+python -m view.build space            puts them in the HF Space instead (cassandra/data.py)
 
-One Inspect Viz HtmlPage. The data is inline; the scripts come from cdn.jsdelivr.net.
+index.html is one Inspect Viz HtmlPage; its data is inline and its scripts come from cdn.jsdelivr.net. Both pages
+follow the system's light or dark theme until a reader picks one, which they keep.
 """
 
 import ast
@@ -18,6 +20,7 @@ import html
 import json
 import os
 import sys
+import tempfile
 
 import numpy as np
 import pandas as pd
@@ -26,10 +29,13 @@ from inspect_viz.mark import bar_y, dot, line, rule_x, rule_y
 from inspect_viz.plot import HtmlPage, legend, plot
 
 from cassandra import data, rank
+from view import reels
 
 OUT = "view/dist"
 RUNS = dict(s_codebook="20261202-43460ab", s_nextitem="20261202-9361bda", s_decode="20261202-3348aca", s_steer="20261202-875c530", s_axes="20261202-93509ee",
-            s_battery="20261202-f07d219", s_read="20261202-f3b21d1", s_reach="20261202-7f4bc7b", s_sample="20261202-9b735f6")
+            s_battery="20261202-f07d219", s_read="20261202-f3b21d1", s_reach="20261202-7f4bc7b", s_sample="20261202-9b735f6",
+            s_reel="20261202-edcc60d", s_gloss="20261202-edcc60d", s_labels="20261202-bc868a9")
+GUIDE = "var(--guide)"  # reference lines take the page's theme
 GROUP = 10  # the size of a group in s_codebook and s_nextitem: chance puts its own first one time in GROUP
 KINDS = {"who": ("female", "age", "minor"), "money": ("tips_live", "tips_live_yuan", "pays_games", "pays_drama", "buys"),
          "ad clicked": None, "searched": ("searched",), "did with videos": None}
@@ -73,7 +79,7 @@ def codebook():
     d = pd.DataFrame([dict(codes=k.split(" codes, ")[0], form=k.split(" codes, ")[1].removesuffix(" form"), **v) for k, v in s.items()])
     d = d.rename(columns=dict(first="own_first", n="captions"))  # "first" names a SQL aggregate to the page's DuckDB
     return ("share_first = own_first / captions, by form · colour: whose codes · grey line: 1 / 10",
-            [plot(rule_x(x=[1 / GROUP], stroke="#999"), dot(frame(d), x="share_first", y="form", fill="codes", r=7, channels=dict(own_first="own_first", captions="captions", p="p_vs_chance")),
+            [plot(rule_x(x=[1 / GROUP], stroke=GUIDE), dot(frame(d), x="share_first", y="form", fill="codes", r=7, channels=dict(own_first="own_first", captions="captions", p="p_vs_chance")),
                   x_domain=[0, 1], x_label="share_first", y_label=None, margin_left=150, width=620, height=230, grid=True,
                   legend=legend("color", frame_anchor="bottom"), color_domain=["recif", "explorer"], color_range=["#1baf7a", "#9a9a96"])],
             ["own_first: captions whose own code made them the likeliest of their group's", "captions: captions asked of"])
@@ -84,7 +90,7 @@ def nextitem():
     rows = [dict(asked=name, rank=str(k), share=float(np.mean(where == k))) for name, where in (("own history, next video fixed", rank.own_by_column(s)),
                                                                                                 ("own next video, history fixed", rank.own(s))) for k in range(1, GROUP + 1)]
     return ("share = users whose own stands at rank / users, by rank · grey line: 1 / 10",
-            [plot(rule_y(y=[1 / GROUP], stroke="#999"), bar_y(frame(pd.DataFrame(rows)), x="rank", y="share", fx="asked", fill="#2a78d6"),
+            [plot(rule_y(y=[1 / GROUP], stroke=GUIDE), bar_y(frame(pd.DataFrame(rows)), x="rank", y="share", fx="asked", fill="#2a78d6"),
                   x_domain=[str(k) for k in range(1, GROUP + 1)], x_label="rank", y_label="share", fx_label=None, width=760, height=260, grid=True)],
             [f"users: {len(s)}", "rank: where the user's own scores among the ten of its group, 1 the highest (cassandra/rank.py)"])
 
@@ -111,8 +117,8 @@ def neurons():
     n = n[n.held_out.notna()].assign(kind=lambda d: d.label.map(kind), name=lambda d: d.label.map(named), unit=lambda d: "L" + d.layer.astype(str) + "." + d.neuron.astype(str))
     edge = float(n.null_max.max())
     return (f"held_out against trained, the ten strongest neurons of each label · dashed: held_out = trained · grey lines: ±{edge:.3f}, the largest shuffled_max of any label",
-            [plot(*(rule_x(x=[v], stroke="#bbb") for v in (-edge, edge)), *(rule_y(y=[v], stroke="#bbb") for v in (-edge, edge)),
-                  line(x=[-0.5, 0.5], y=[-0.5, 0.5], stroke="#777", stroke_dasharray="4 4"),
+            [plot(*(rule_x(x=[v], stroke=GUIDE) for v in (-edge, edge)), *(rule_y(y=[v], stroke=GUIDE) for v in (-edge, edge)),
+                  line(x=[-0.5, 0.5], y=[-0.5, 0.5], stroke=GUIDE, stroke_dasharray="4 4"),
                   dot(frame(n[["trained", "held_out", "kind", "name", "unit", "beyond_codes", "null_max"]]), x="trained", y="held_out", fill="kind", r=4, fill_opacity=0.75,
                       channels=dict(attribute="name", neuron="unit", beyond_codes="beyond_codes", shuffled_max="null_max")),
                   x_domain=[-0.5, 0.5], y_domain=[-0.5, 0.5], x_label="trained", y_label="held_out", width=520, height=520, grid=True,
@@ -127,7 +133,7 @@ def steer():
     t = t[t.move != "floor"].assign(kind=lambda d: d.label.map(kind), name=lambda d: d.label.map(named), side=lambda d: d.label + np.where(d.k > 0, "+", "-"))
     d = frame(t[["k", "toward_label", "label", "name", "side", "kind", "move", "scope", "kl", "mass_on_label_codes"]])
     return ("toward_label against k, a line per label and sign of k (k = 0 is not run), per move and scope · grey line: 0",
-            [plot(rule_y(y=[0], stroke="#999"), line(d, x="k", y="toward_label", z="side", stroke="kind", fx="move", fy="scope", stroke_opacity=0.7),
+            [plot(rule_y(y=[0], stroke=GUIDE), line(d, x="k", y="toward_label", z="side", stroke="kind", fx="move", fy="scope", stroke_opacity=0.7),
                   dot(d, x="k", y="toward_label", fill="kind", fx="move", fy="scope", r=3, channels=dict(attribute="name", kl="kl", mass_on_label_codes="mass_on_label_codes")),
                   x_domain=[-1.1, 1.1], x_ticks=[-1, -0.5, 0.5, 1], y_domain=[-0.7, 0.7], x_label="k", y_label="toward_label", fx_label=None, fy_label=None,
                   width=800, height=520, margin_right=90, grid=True, legend=legend("color", frame_anchor="bottom"), **kinds(t.label))],
@@ -157,7 +163,7 @@ def battery():
     m = b.groupby(["unit", "edit"]).change_sd.median().reset_index().assign(pair=lambda d: d.edit.str.split().str[0], which=lambda d: d.edit.str.split().str[1])
     order = m[m.edit == "graft fired"].sort_values("change_sd").unit.tolist()
     return ("median change_sd by unit, the videos the unit fires most for (fired) against as many at random, per edit · grey line: 0",
-            [plot(rule_x(x=[0], stroke="#999"), dot(frame(m), x="change_sd", y="unit", fill="which", fx="pair", r=5, channels=dict(edit="edit")), y_domain=order, x_label="change_sd",
+            [plot(rule_x(x=[0], stroke=GUIDE), dot(frame(m), x="change_sd", y="unit", fill="which", fx="pair", r=5, channels=dict(edit="edit")), y_domain=order, x_label="change_sd",
                   y_label=None, fx_label=None, margin_left=90, width=760, height=440, grid=True, legend=legend("color", frame_anchor="bottom"),
                   color_domain=["fired", "random"], color_range=["#eb6834", "#9a9a96"])],
             ["change_sd: the unit at the end after the edit less before, in standard deviations across users", "drop: 20 videos removed from the history of a user the unit is highest for at the end",
@@ -171,7 +177,7 @@ def read():
     long = pd.concat([m.assign(set="A, before feedback", score=m.a), m.assign(set="B, after feedback", score=m.b)])
     order = m.sort_values("b").unit.tolist()
     return ("balanced accuracy by unit, the reader's predictions on held-out videos A, then B after seeing how A went · grey line: 1/2",
-            [plot(rule_x(x=[0.5], stroke="#999"), dot(frame(long), x="score", y="unit", fill="set", symbol="kind", r=5, channels=dict(reading="reading")), y_domain=order, x_domain=[0, 1],
+            [plot(rule_x(x=[0.5], stroke=GUIDE), dot(frame(long), x="score", y="unit", fill="set", symbol="kind", r=5, channels=dict(reading="reading")), y_domain=order, x_domain=[0, 1],
                   x_label="balanced accuracy", y_label=None, margin_left=90, width=620, height=460, grid=True,
                   legend=[legend("color", frame_anchor="bottom"), legend("symbol", frame_anchor="bottom")], color_domain=["A, before feedback", "B, after feedback"], color_range=["#9a9a96", "#2a78d6"])],
             ["balanced accuracy: the mean of the right share among videos that fire the unit and among those that barely do, over two readers", "reading: the first reader's revised label, after A"])
@@ -182,7 +188,7 @@ def reach():
     rows = [dict(writer=u, scope=s, reader=f"L{x['layer']}.{x['neuron']}", layer=x["layer"], effect_sd=x["effect_sd"], t=x["t"], tracks=", ".join(f"{k} {v:+.2f}" for k, v in x["profile"].items()))
             for u, v in r.items() if u != "captions" for s in ("end", "history") for x in v[s]["readers"]]
     d = pd.DataFrame(rows)
-    plots = [plot(rule_y(y=[0], stroke="#999"), dot(frame(d[d.writer == u]), x="layer", y="effect_sd", fill="scope", r=4, channels=dict(reader="reader", t="t", tracks="tracks")),
+    plots = [plot(rule_y(y=[0], stroke=GUIDE), dot(frame(d[d.writer == u]), x="layer", y="effect_sd", fill="scope", r=4, channels=dict(reader="reader", t="t", tracks="tracks")),
                   title=f"{u} → readers", x_domain=[r[u]["layer"], 36], x_label="layer", y_label=None, width=250, height=170, grid=True, margin_top=30,
                   color_domain=["end", "history"], color_range=["#2a78d6", "#eb6834"]) for u in d.writer.unique()]
     return ("effect_sd against the reader's layer, a dot per reader, per chosen neuron · blue: scaled at the end, orange: over the history",
@@ -273,6 +279,8 @@ def intro():
             blocks += [predicted, f"<p>{after}</p>"]
     readers = data.VIEWER.rsplit("/", 1)[0] + "/" + data.LABELS[1]
     blocks.append(f'<p><a href="{data.VIEWER}">The neurons\' labels</a> and <a href="{readers}">those of their readers</a> are in the dataset\'s viewer.</p>')
+    blocks.append('<p><a href="reels.html">Neuron reels</a> shows each chosen neuron through the videos it fires at most, one user\'s history, '
+                  'its readers and the first codes.</p>')
     return '<div class="intro">' + "".join(blocks) + "</div>"
 
 
@@ -284,33 +292,75 @@ def build():
         parts.append(f'<section id="s{key}"><h2>{key}. {html.escape(question)}</h2><p class="run">{script} · run {RUNS[script]}</p><h3>{html.escape(heading)}</h3><div class="row">'
                      + "".join(map(shown, comps)) + "</div>" + '<ul class="defs">' + "".join(f"<li>{html.escape(l)}</li>" for l in lines) + "</ul>"
                      + f'<details class="told"><summary>scripts/{script}.py</summary><pre>{html.escape(doc(script))}</pre></details></section>')
-    nav = f'<p class="nav">{" · ".join(f"<a href=#s{k}>{k}</a>" for k, *_ in SECTIONS)} — data: {data.DATASET}</p>'
-    return PAGE.format(head=page.head(), body=nav + intro() + "\n".join(parts))
+    nav = (f'<p class="nav"><span>{" · ".join(f"<a href=#s{k}>{k}</a>" for k, *_ in SECTIONS)} — data: {data.DATASET} · <a href="reels.html">Neuron reels</a></span>'
+           '<button type="button" id="theme">Dark mode</button></p>')
+    return PAGE.format(head=THEME + page.head(), body=nav + intro() + "\n".join(parts))
+
+
+def write(out):
+    """Writes both pages to `out`."""
+    os.makedirs(out, exist_ok=True)
+    with open(f"{out}/index.html", "w") as f:
+        f.write(build())
+    reels.write(out, RUNS, doc, THEME)
+
+
+# The light and dark switch both pages share: a reader's choice is kept in the browser for both; until there is one,
+# the system's theme holds. A browser that keeps nothing (a private window) only forgets the choice.
+THEME = """<script>
+(() => {
+  const key = "cassandra-theme", root = document.documentElement, system = matchMedia("(prefers-color-scheme: dark)");
+  try { const t = localStorage.getItem(key); if (t) root.dataset.theme = t; } catch (e) {}
+  const dark = () => root.dataset.theme ? root.dataset.theme === "dark" : system.matches;
+  const label = b => { b.textContent = dark() ? "Light mode" : "Dark mode"; };
+  addEventListener("DOMContentLoaded", () => {
+    const b = document.getElementById("theme");
+    label(b);
+    b.addEventListener("click", () => {
+      root.dataset.theme = dark() ? "light" : "dark";
+      try { localStorage.setItem(key, root.dataset.theme); } catch (e) {}
+      label(b);
+      dispatchEvent(new Event("themechange"));
+    });
+    system.addEventListener("change", () => { label(b); dispatchEvent(new Event("themechange")); });
+  });
+})();
+</script>
+"""
 
 
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>cassandra</title>
 <style>
-body {{ margin: 0; padding: 0 16px 40px; background: #fcfcfb; color: #0b0b0b; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans CJK SC", "PingFang SC", Arial, sans-serif; }}
+:root {{ --bg: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --rule: #e3e2de; --edge: #cccbc7; --well: #f1f0ec; --guide: #999999; --dotted: #9a9a96; --link: #1d5fc4; color-scheme: light; }}
+@media (prefers-color-scheme: dark) {{ :root:not([data-theme="light"]) {{ --bg: #131416; --ink: #e9e8e4; --ink-2: #aaa9a4; --rule: #2e3033; --edge: #3a3c40; --well: #1c1d20; --guide: #74767c; --dotted: #7c7d82; --link: #86b4ff; color-scheme: dark; }} }}
+:root[data-theme="dark"] {{ --bg: #131416; --ink: #e9e8e4; --ink-2: #aaa9a4; --rule: #2e3033; --edge: #3a3c40; --well: #1c1d20; --guide: #74767c; --dotted: #7c7d82; --link: #86b4ff; color-scheme: dark; }}
+svg[class^="plot-"] {{ --plot-background: var(--bg); }}
+/* Inspect Viz paints a legend's box from --bs-body-bg, else white, and draws its border inline. */
+:root {{ --bs-body-bg: var(--bg); }}
+.legend-container {{ border-color: var(--edge) !important; }}
+a {{ color: var(--link); }}
+#theme {{ font: inherit; font-size: 12px; border: 1px solid var(--edge); background: var(--bg); color: var(--ink); border-radius: 6px; padding: 2px 10px; cursor: pointer; }}
+body {{ margin: 0; padding: 0 16px 40px; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans CJK SC", "PingFang SC", Arial, sans-serif; }}
 .intro {{ font-size: 14px; line-height: 1.5; max-width: 900px; margin: 16px 0 0; }}
 .intro p {{ margin: 0 0 10px; }}
 .intro ul {{ margin: 0 0 10px; padding-left: 22px; }}
 .intro code {{ font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }}
 .sample {{ border-collapse: collapse; margin: 0 0 12px; font-size: 13px; }}
-.sample th, .sample td {{ text-align: left; padding: 3px 10px 3px 0; border-bottom: 1px solid #e3e2de; vertical-align: top; }}
-.sample th {{ font-weight: 600; color: #52514e; }}
-.gloss {{ border-bottom: 1px dotted #9a9a96; cursor: help; }}
-.run {{ font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #52514e; margin: 0; }}
-.nav {{ font-size: 13px; color: #52514e; position: sticky; top: 0; background: #fcfcfb; padding: 8px 0; border-bottom: 1px solid #ccc; margin: 0; z-index: 10; }}
+.sample th, .sample td {{ text-align: left; padding: 3px 10px 3px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }}
+.sample th {{ font-weight: 600; color: var(--ink-2); }}
+.gloss {{ border-bottom: 1px dotted var(--dotted); cursor: help; }}
+.run {{ font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-2); margin: 0; }}
+.nav {{ font-size: 13px; color: var(--ink-2); position: sticky; top: 0; background: var(--bg); padding: 8px 0; border-bottom: 1px solid var(--edge); margin: 0; z-index: 10; display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; }}
 section {{ margin-top: 28px; scroll-margin-top: 50px; }}
 h2 {{ font-size: 17px; margin: 0 0 4px; }}
 h3 {{ font: 600 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 10px 0 6px; overflow-wrap: anywhere; }}
 .row {{ display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }}
 .row > div {{ max-width: 100%; overflow-x: auto; }}
-.defs {{ margin: 6px 0 0; padding: 0; list-style: none; font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #52514e; overflow-wrap: anywhere; }}
+.defs {{ margin: 6px 0 0; padding: 0; list-style: none; font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-2); overflow-wrap: anywhere; }}
 .defs li {{ margin: 0 0 3px; }}
 .told summary {{ cursor: pointer; font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 6px 0; }}
-.told pre {{ margin: 2px 0 6px; padding: 8px 10px; max-width: 1100px; background: #f1f0ec; font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }}
+.told pre {{ margin: 2px 0 6px; padding: 8px 10px; max-width: 1100px; background: var(--well); font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }}
 @media (max-width: 800px) {{ body {{ padding: 0 10px 40px; }} .row svg[class^="plot-"] {{ max-width: none; }} }}
 </style>
 {head}
@@ -322,10 +372,11 @@ h3 {{ font: 600 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; margi
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["space"]:
-        data.publish(build())
+        with tempfile.TemporaryDirectory() as out:
+            write(out)
+            data.publish(out)
         sys.exit(print(f"https://huggingface.co/spaces/{data.SPACE}"))
     out = sys.argv[1] if len(sys.argv) > 1 else OUT
-    os.makedirs(out, exist_ok=True)
-    with open(f"{out}/index.html", "w") as f:
-        f.write(build())
-    print(f"{out}/index.html", os.path.getsize(f"{out}/index.html"), "bytes")
+    write(out)
+    for f in sorted(os.listdir(out)):
+        print(f"{out}/{f}", os.path.getsize(f"{out}/{f}"), "bytes")

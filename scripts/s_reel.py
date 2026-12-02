@@ -17,7 +17,7 @@ and the 8192 first codes placed by t-SNE of the model's input embeddings of them
 
 Kept in ~/data/runs/s_reel/<run>/reel.json.
 
-python -m scratch.s_reel
+python -m scripts.s_reel
 """
 
 import json
