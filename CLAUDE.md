@@ -3,8 +3,10 @@
 What does a short-video recommender represent about the people it serves? OneRec-8B-Pro, Kuaishou's
 open generative recommender (Qwen3-8B, further trained on about 130B tokens that include the behaviour
 of about 20M Kuaishou users), is read one MLP neuron at a time while it reads real users' histories:
-OpenOneRec/Explorer_LLM_Rec_Competition, anonymous Kuaishou users, every video shown to them over two
-weeks with its time, how long they watched and what they did.
+OpenOneRec/OpenOneRec-RecIF (gated), anonymous Kuaishou users, the videos shown to each in order and the
+platform's own profile of them. Its users who trained the model are set against its held-out test users.
+OpenOneRec/Explorer_LLM_Rec_Competition has timestamps but codes from a later tokenizer, which this model
+does not read (s_codebook).
 
 ## Output
 - Code and data only. No specs, plans, reports, figures or tables in the repo.
@@ -31,7 +33,10 @@ weeks with its time, how long they watched and what they did.
 
 ## Data
 - A run writes to `~/data/runs/<script>/<run>/`. What it prints and its tables (not activations) go to
-  the HF dataset `hal2k/cassandra-data` as `<script>/<run>/`, through `cassandra/data.py` only.
+  the private HF dataset `hal2k/cassandra-data` as `<script>/<run>/`, through `cassandra/data.py` only.
+- A table with a row per user (users.parquet) stays on the filesystem: it joins a person's history to
+  what their profile says.
+- A gated dataset reaches the machine through `lam fetch`, which resolves the hub's expiring links here.
 
 ## Limits
 - Never print credentials. The Lambda and Hugging Face keys are put into requests by this
