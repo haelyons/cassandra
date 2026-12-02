@@ -16,9 +16,10 @@ def load(name=MODEL):
     return tok, model
 
 
-def chat(tok, user):
-    """`user` as the model's chat template puts it, ready for the answer, not thinking."""
-    return tok.apply_chat_template([dict(role="user", content=user)], tokenize=False, add_generation_prompt=True, enable_thinking=False)
+def chat(tok, user, system=None):
+    """`user`, after `system` if given, as the model's chat template puts them, ready for the answer, not thinking."""
+    turns = ([dict(role="system", content=system)] if system else []) + [dict(role="user", content=user)]
+    return tok.apply_chat_template(turns, tokenize=False, add_generation_prompt=True, enable_thinking=False)
 
 
 def ids(tok, text):
