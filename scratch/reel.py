@@ -1,5 +1,5 @@
-"""The reels page: for each chosen neuron, its reels and its other pole, its activation at videos and at the end of
-histories, one scroll with its readers, where its first codes sit among the 8192, and its readers' reels; from a
+"""The reels page: for each chosen neuron, its reels, those seen in 3 or more histories and its other pole, its activation at videos and at the end of
+histories, a scroll on each pole with its readers, where its first codes sit among the 8192, and its readers' reels; from a
 run of s_reel, its glosses (s_gloss) and the neurons' labels (s_labels), all as the HF dataset holds them.
 Writes scratch/reel.html as index.html and the data it draws as data.json to <dir>.
 
@@ -30,20 +30,20 @@ def main():
     gloss = lambda p: en[str(p)] if zh[str(p)] else ""  # a video RecIF gives no caption has nothing to gloss
     video = lambda v: dict(code=v["code"], mean=v["mean"], n=v["n"], acts=v["acts"], en=gloss(v["pid"]), zh=zh[str(v["pid"])])
     best = lambda b: dict(a=b["a"], mean=b["mean"], n=b["n"], en=gloss(b["pid"]), zh=zh[str(b["pid"])])
+    scroll = lambda s: dict(threshold=s["threshold"], fired=s["fired"], held_out=s["held_out"], spikes=s["spikes"],
+                            rows=[dict(name=x, acts=s["acts"][x], end=s["end"][x]) for x in s["acts"]],
+                            zh=[zh[str(p)] for p in s["pids"]], en={str(i): gloss(s["pids"][i]) for i in s["spikes"]})
 
     neurons = []
     for l, k in units.CHOSEN:
         name = f"L{l}.{k}"
-        u, s = reel["units"][name], reel["scrolls"][name]
+        u = reel["units"][name]
         mine = [x for x, v in reel["units"].items() if v["reads"] and v["reads"][0] == name]
-        pids = s["pids"]
         neurons.append(dict(
             name=name, label=n.loc[name, "fires_for"], acc=[float(n.loc[name, "fires_for_held_a"]), float(n.loc[name, "fires_for_held_b"])],
             chosen_for=n.loc[name, "chosen_for"], own=u["own"], near_rho=u["near_rho"], reels=[video(v) for v in u["reels"]],
-            opposite=[video(v) for v in u["opposite"]], videos=u["videos"], end=u["end"], best=[best(b) for b in u["best"]], codes=u["codes"],
-            scroll=dict(sign=s["sign"], threshold=s["threshold"], fired=s["fired"], held_out=s["held_out"], spikes=s["spikes"],
-                        rows=[dict(name=x, acts=s["acts"][x], end=s["end"][x]) for x in s["acts"]],
-                        zh=[zh[str(p)] for p in pids], en={str(i): gloss(pids[i]) for i in s["spikes"]}),
+            repeated=[video(v) for v in u["repeated"]], opposite=[video(v) for v in u["opposite"]], videos=u["videos"], end=u["end"], best=[best(b) for b in u["best"]], codes=u["codes"],
+            scrolls={pole: scroll(s) for pole, s in reel["scrolls"][name].items()},
             readers=[dict(name=x, scope=r.loc[x, "scope"], effect_sd=float(r.loc[x, "effect_sd"]), label=r.loc[x, "fires_for"],
                           acc=[float(r.loc[x, "fires_for_held_a"]), float(r.loc[x, "fires_for_held_b"])], own=reel["units"][x]["own"],
                           reels=[video(v) for v in reel["units"][x]["reels"][:4]]) for x in mine]))

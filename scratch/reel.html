@@ -46,7 +46,7 @@ p { margin: 0; }
 .pick[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .pick:hover { border-color: var(--ink-2); }
 button:focus-visible, .shelf:focus-visible { outline: 2px solid var(--pos); outline-offset: 2px; }
-.lang { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.lang { display: inline-flex; justify-self: start; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
 .lang button { font: inherit; font-size: 0.84rem; border: 0; background: var(--panel); color: var(--ink-2); padding: 6px 12px; cursor: pointer; }
 .lang button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 #neuron { display: grid; gap: 36px; min-width: 0; }
@@ -82,13 +82,13 @@ button:focus-visible, .shelf:focus-visible { outline: 2px solid var(--pos); outl
 .axis text, .lbl { font-family: var(--mono); font-size: 11px; fill: var(--ink-2); }
 .rowname { font-family: var(--mono); font-size: 12px; fill: var(--ink); }
 .spikes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.spikes li { display: grid; grid-template-columns: 1.6rem 5.5rem 1fr; gap: 8px; font-size: 0.86rem; align-items: baseline; min-width: 0; }
+.spikes li { display: grid; grid-template-columns: 1.4rem 7.5rem minmax(0, 1fr); gap: 8px; font-size: 0.86rem; align-items: baseline; min-width: 0; }
 .spikes .n { font-family: var(--mono); color: var(--ink-2); }
 .spikes .v { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .spikes .t { min-width: 0; }
 .spikes .t:lang(zh) { font-family: var(--zh); }
 .maprow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 20px; align-items: start; }
-@media (max-width: 760px) { .maprow { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 2rem; } }
+@media (max-width: 760px) { .maprow { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 2rem; } .picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .pick { max-width: none; } .spikes li { grid-template-columns: 1.4rem minmax(0, 1fr); } .spikes .t { grid-column: 2; } }
 .best { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 0.84rem; }
 .best li { display: grid; gap: 2px; min-width: 0; }
 .best .h { font-family: var(--mono); font-size: 0.78rem; color: var(--ink-2); }
@@ -286,7 +286,7 @@ function histogram(n) {
       g.append(bar);
     });
     g.append(sv("line", { x1: x(0), x2: x(0), y1: T, y2: endY + 12, stroke: "var(--ink-2)", "stroke-width": 1, "stroke-dasharray": "2 3" }));
-    for (const v of n.end) g.append(sv("rect", { x: x(v) - 0.5, y: endY - 9, width: 1, height: 18, fill: "var(--ink)", opacity: 0.25 }));
+    for (const v of n.end) g.append(sv("rect", { x: x(v) - 0.5, y: endY - 9, width: 1, height: 18, fill: "var(--ink)", opacity: 0.12 }));
     g.append(sv("text", { x: L - 6, y: base - (base - T) / 2, "text-anchor": "end", class: "lbl", transform: `rotate(-90 ${L - 30} ${base - (base - T) / 2})` }, "videos"));
     g.append(sv("text", { x: L - 6, y: endY + 4, "text-anchor": "end", class: "lbl" }, "ends"));
     const ax = sv("g", { class: "axis" });
@@ -299,8 +299,8 @@ function histogram(n) {
   });
 }
 
-function scroll(n) {
-  const s = n.scroll, N = s.rows[0].acts.length;
+function scroll(n, s) {
+  const N = s.rows[0].acts.length;
   return chart((host, W) => {
     const L = 46, R = 12, gap = 34, top = 24, rowH = [118, ...s.rows.slice(1).map(() => 62)], between = 30;
     const xEnd = W - R - 8, xMax = W - R - gap;
@@ -366,8 +366,8 @@ function scroll(n) {
   });
 }
 
-function spikeList(n) {
-  const s = n.scroll, ol = el("ol", "spikes");
+function spikeList(s) {
+  const ol = el("ol", "spikes");
   s.spikes.forEach((i, k) => {
     const li = el("li");
     const t = el("span", "t");
@@ -482,20 +482,44 @@ function render(n) {
   fact("Share of its variance at a video that is the video's own", fmt(n.own));
   fact("Picked (s_decode) for, among trained users at the end: AUC − 0.5, or ρ", n.chosen_for);
   head.append(facts);
-  const s = n.scroll;
-  const who = s.held_out ? "a held-out user's" : "a trained user's";
-  const pole = s.sign > 0 ? "highest" : "lowest";
   document.getElementById("neuron").replaceChildren(
     head,
     block("Its reels", "The eight videos with the highest mean activation at their last token over the histories they are in. Each tick under a caption is the video's activation in one history, on the neuron's whole range at videos; the line is zero.", shelf(n.reels, dom, "pos")),
+    block("Its reels seen in three or more histories", "The six videos with the highest mean activation among those that appear in three or more of the 1,200 histories. The ticks show how much the same video moves it in different histories.", shelf(n.repeated, dom, "pos")),
     block("Its other pole", "The four videos with the lowest mean activation.", shelf(n.opposite, dom, "neg")),
     block("At a video, and when it recommends", `Its activation at every video of the 1,200 histories (bars, count on a log scale) and at the end of each history, where the next video is predicted (one tick per history).`, histogram(n)),
-    block("One scroll", `${who[0].toUpperCase() + who.slice(1)} history, oldest video first: the one with the most videos at half its ${s.sign > 0 ? "99.9th" : "0.1th"} percentile at videos or beyond (${s.fired} videos at ${fmt(s.threshold)} or ${s.sign > 0 ? "more" : "less"}). A line per video; each reader on its own scale below; the dot after the gap is the end. The numbered videos are the six ${pole} in this history.`, scroll(n), spikeList(n)),
+    scrollBlock(n),
     block("Its first codes", `The 8,192 first codes, placed by t-SNE of the model's own input embedding of each, coloured by ${n.name}'s mean activation at the recorded videos that carry it. Rank correlation of a code's mean with the mean of its ten nearest codes in that embedding: ρ = ${fmt(n.near_rho)}. Ringed: the eight codes with the highest mean.`,
       (() => { const row = el("div", "maprow"); row.append(codeMap(n), bestList(n)); return row; })()),
     block("What reads it", "Later neurons whose activation at the end moved most when this one was scaled at the end or over the history (s_reach), with their own reels.", ...readers(n)),
   );
   if (location.hash !== "#" + n.name.replace(".", "-")) history.replaceState(null, "", "#" + n.name.replace(".", "-"));
+}
+
+// One scroll at a time, on the pole chosen: the history where it goes furthest that way most often.
+function scrollBlock(n) {
+  const b = block("One scroll", null);
+  const toggle = el("div", "lang");
+  toggle.setAttribute("role", "group");
+  toggle.setAttribute("aria-label", "Pole");
+  const sub = el("p", "sub"), body = el("div", "block");
+  const show = pole => {
+    const s = n.scrolls[pole], pos = pole === "pos";
+    const who = s.held_out ? "A held-out user's" : "A trained user's";
+    sub.textContent = `${who} history, oldest video first: of the 1,200, the one that holds the most of its 200 ${pos ? "highest" : "lowest"} activations at videos (${s.fired} of its ${s.rows[0].acts.length} videos, at ${fmt(s.threshold)} or ${pos ? "more" : "less"}). A line per video, each reader below on its own scale; the dot after the gap is the end, where the next video is predicted. Numbered: the six videos of this history furthest ${pos ? "up" : "down"}.`;
+    for (const x of toggle.children) x.setAttribute("aria-pressed", String(x.dataset.pole === pole));
+    body.replaceChildren(scroll(n, s), spikeList(s));
+  };
+  for (const [pole, text] of [["pos", "Where it fires"], ["neg", "Its other pole"]]) {
+    const x = el("button", null, text);
+    x.type = "button";
+    x.dataset.pole = pole;
+    x.onclick = () => show(pole);
+    toggle.append(x);
+  }
+  b.append(toggle, sub, body);
+  show("pos");
+  return b;
 }
 
 function setLang(l) {

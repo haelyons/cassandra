@@ -10,9 +10,9 @@ caption RecIF gives it (pid2caption's dense_caption). For each neuron of units.C
 - its mean activation at the videos of each first code seen MIN_CODE times or more, the BEST codes by it, and
   how far a code's mean goes with the mean of its NEIGHBOURS nearest in the model's input embedding
   (Spearman's rho over codes): near 1, what it fires for is a region of the space the model reads codes in;
-and for each chosen neuron and each of its poles a scroll: the history with the most videos at half its 99.9th
-percentile at videos or more (at half its 0.1th or less), with its activation and its readers' at every video
-and at the end, and the SPIKES videos furthest along the pole;
+and for each chosen neuron and each of its poles a scroll: the history that holds the most of its STRONGEST
+activations at videos along the pole (ties: the furthest along it in sum), with its activation and its readers'
+at every video and at the end, and the SPIKES videos furthest along the pole;
 and the 8192 first codes placed by t-SNE of the model's input embeddings of them.
 
 Kept in ~/data/runs/s_reel/<run>/reel.json.
@@ -32,7 +32,7 @@ from transformers import AutoTokenizer
 from cassandra import data, items, model, units
 
 CHOSEN_RUN, READERS_RUN = "20261202-f07d219", "20261202-f855dce"
-TOP, TOP_REPEATED, OPPOSITE, KEEP, SPIKES, BEST, MIN_CODE, NEIGHBOURS, BINS, CHARS, SHORT, SEED = 8, 6, 4, 40, 6, 8, 5, 10, 60, 260, 70, 0
+TOP, TOP_REPEATED, OPPOSITE, KEEP, STRONGEST, SPIKES, BEST, MIN_CODE, NEIGHBOURS, BINS, CHARS, SHORT, SEED = 8, 6, 4, 40, 200, 6, 8, 5, 10, 60, 260, 70, 0
 KEY = ["uid", "position", "pid"]
 
 
@@ -100,7 +100,7 @@ def main():
         out["scrolls"][c] = {}
         for pole, sign in (("pos", 1), ("neg", -1)):
             along = sign * t[c]
-            threshold = 0.5 * along.quantile(0.999)
+            threshold = along.nlargest(STRONGEST).iloc[-1]
             k = t.assign(fired=along >= threshold, along=along).groupby("uid").agg(fired=("fired", "sum"), total=("along", "sum"))
             uid = k.sort_values(["fired", "total"]).index[-1]
             h = t[t.uid == uid].sort_values("position")
