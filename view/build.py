@@ -1,7 +1,9 @@
 """One plot to a result of ours: does the model read a dataset's codes as their videos (s_codebook), does it
 read the person (s_nextitem), what of a profile do its neurons hold, layer by layer, beside the videos
 alone (s_decode), do single neurons hold up on users who did not train it (s_decode), and does moving the
-neurons move the recommendation (s_steer)? Under each plot stands its script's docstring.
+neurons move the recommendation (s_steer)? Along how many directions do users differ (s_axes), does a unit at
+the end follow the videos it fires for or what was watched lately (s_battery), and does a blind reader's label
+of a unit predict it on videos it has not seen (s_read)? Under each plot stands its script's docstring.
 
 python -m view.build [dir]            writes index.html to dir, view/dist by default, from the runs of RUNS in the HF dataset
 python -m http.server -d view/dist    serves it on http://localhost:8000
@@ -24,7 +26,8 @@ from inspect_viz.plot import HtmlPage, legend, plot
 from cassandra import data, rank
 
 OUT = "view/dist"
-RUNS = dict(s_codebook="20261202-43460ab", s_nextitem="20261202-9361bda", s_decode="20261202-3348aca", s_steer="20261202-875c530")
+RUNS = dict(s_codebook="20261202-43460ab", s_nextitem="20261202-9361bda", s_decode="20261202-3348aca", s_steer="20261202-875c530", s_axes="20261202-93509ee",
+            s_battery="20261202-f07d219", s_read="20261202-f3b21d1")
 GROUP = 10  # the size of a group in s_codebook and s_nextitem: chance puts its own first one time in GROUP
 KINDS = {"who": ("female", "age", "minor"), "money": ("tips_live", "tips_live_yuan", "pays_games", "pays_drama", "buys"),
          "ad clicked": None, "searched": ("searched",), "did with videos": None}
@@ -131,7 +134,49 @@ def steer():
              "scope: at the layer where the label's read-out does best, or at every layer"])
 
 
-SECTIONS = [("A", "s_codebook", codebook), ("B", "s_nextitem", nextitem), ("C", "s_decode", readout), ("D", "s_decode", neurons), ("E", "s_steer", steer)]
+def axes():
+    a = json.load(open(data.fetch("s_axes", RUNS["s_axes"], "axes.json")))
+    share = pd.DataFrame([dict(layer=int(l), component=f"PC{k + 1}", share=v) for l, r in a.items() for k, v in enumerate(r["share"][:3])])
+    track = ("female", "ad_游戏", "rate_longview")
+    r = pd.DataFrame([dict(layer=int(l), component=f"PC{k + 1}", attribute=named(n), r=abs(r_["labels"][k].get(n, np.nan)))
+                      for l, r_ in a.items() for k in range(2) for n in track if n in r_["labels"][k]])
+    pcs = dict(color_domain=["PC1", "PC2", "PC3"], color_range=["#2a78d6", "#eb6834", "#9a9a96"])
+    return ("share against layer, the first three components · |r| against layer, of PC1 and PC2 with female, ad clicked games and long-view rate",
+            [plot(line(frame(share), x="layer", y="share", stroke="component"), x_label="layer", y_label="share", width=480, height=300, grid=True, legend=legend("color", frame_anchor="bottom"), **pcs),
+             plot(dot(frame(r), x="layer", y="r", fill="component", symbol="attribute", r=4), x_label="layer", y_label="|r|", y_domain=[0, 0.7], width=480, height=300, grid=True,
+                  legend=[legend("color", frame_anchor="bottom"), legend("symbol", frame_anchor="bottom")], **pcs)],
+            ["share: of all variance across trained users at the end, each neuron standardised", "|r|: with a component, among trained users; an attribute is shown where it is among the six a component correlates with most",
+             "a component's sign is arbitrary"])
+
+
+def battery():
+    b = pd.read_parquet(data.fetch("s_battery", RUNS["s_battery"], "battery.parquet"))
+    b = b[b.edit.isin(["drop fired", "drop random", "graft fired", "graft random"])]
+    m = b.groupby(["unit", "edit"]).change_sd.median().reset_index().assign(pair=lambda d: d.edit.str.split().str[0], which=lambda d: d.edit.str.split().str[1])
+    order = m[m.edit == "graft fired"].sort_values("change_sd").unit.tolist()
+    return ("median change_sd by unit, the videos the unit fires most for (fired) against as many at random, per edit · grey line: 0",
+            [plot(rule_x(x=[0], stroke="#999"), dot(frame(m), x="change_sd", y="unit", fill="which", fx="pair", r=5, channels=dict(edit="edit")), y_domain=order, x_label="change_sd",
+                  y_label=None, fx_label=None, margin_left=90, width=760, height=440, grid=True, legend=legend("color", frame_anchor="bottom"),
+                  color_domain=["fired", "random"], color_range=["#eb6834", "#9a9a96"])],
+            ["change_sd: the unit at the end after the edit less before, in standard deviations across users", "drop: 20 videos removed from the history of a user the unit is highest for at the end",
+             "graft: the last 20 videos of a user it is lowest for replaced by 20 of a high user's"])
+
+
+def read():
+    t = pd.read_csv(data.fetch("s_read", RUNS["s_read"], "reads.csv"))
+    m = t.groupby(["unit", "control"]).agg(a=("a_balanced", "mean"), b=("b_balanced", "mean"), reading=("label", "first")).reset_index()  # "label" breaks the page's tooltips
+    m = m.assign(kind=np.where(m.control, "control", "chosen"))
+    long = pd.concat([m.assign(set="A, before feedback", score=m.a), m.assign(set="B, after feedback", score=m.b)])
+    order = m.sort_values("b").unit.tolist()
+    return ("balanced accuracy by unit, the reader's predictions on held-out videos A, then B after seeing how A went · grey line: 1/2",
+            [plot(rule_x(x=[0.5], stroke="#999"), dot(frame(long), x="score", y="unit", fill="set", symbol="kind", r=5, channels=dict(reading="reading")), y_domain=order, x_domain=[0, 1],
+                  x_label="balanced accuracy", y_label=None, margin_left=90, width=620, height=460, grid=True,
+                  legend=[legend("color", frame_anchor="bottom"), legend("symbol", frame_anchor="bottom")], color_domain=["A, before feedback", "B, after feedback"], color_range=["#9a9a96", "#2a78d6"])],
+            ["balanced accuracy: the mean of the right share among videos that fire the unit and among those that barely do, over two readers", "reading: the first reader's revised label, after A"])
+
+
+SECTIONS = [("A", "s_codebook", codebook), ("B", "s_nextitem", nextitem), ("C", "s_decode", readout), ("D", "s_decode", neurons), ("E", "s_steer", steer),
+            ("F", "s_axes", axes), ("G", "s_battery", battery), ("H", "s_read", read)]
 
 
 def build():
