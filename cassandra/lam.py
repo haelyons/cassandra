@@ -70,13 +70,15 @@ def need():
 
 
 def capacity(kinds):
-    """The first of `kinds` with capacity somewhere, and that region."""
+    """The first of `kinds` with capacity in a region that has our filesystem, and that region: the model, the
+    data and the runs are there, and a machine elsewhere would start without them."""
+    ours = [f["region"]["name"] for f in api("GET", "file-systems") if f["name"].startswith(f"{NAME}-")]
     types = api("GET", "instance-types")
     for k in kinds:
-        regions = [r["name"] for r in types[k]["regions_with_capacity_available"]] if k in types else []
+        regions = [r["name"] for r in types[k]["regions_with_capacity_available"] if r["name"] in ours] if k in types else []
         if regions:
             return k, regions[0]
-    raise RuntimeError(f"no capacity for any of {kinds}")
+    raise RuntimeError(f"no capacity for any of {kinds} in {ours}, where our filesystems are")
 
 
 def filesystem(region):
