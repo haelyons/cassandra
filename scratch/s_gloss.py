@@ -44,9 +44,9 @@ def gloss(batch):
 
 def main():
     reel = json.load(open(sys.argv[1]))
-    whole = {str(r["pid"]) for u in reel["units"].values() for r in u["reels"] + u["opposite"]}
+    whole = {str(r["pid"]) for u in reel["units"].values() for r in u["reels"] + u["repeated"] + u["opposite"]}
     whole |= {str(b["pid"]) for u in reel["units"].values() for b in u["best"]}
-    whole |= {str(s["pids"][i]) for s in reel["scrolls"].values() for i in s["spikes"]}
+    whole |= {str(s["pids"][i]) for both in reel["scrolls"].values() for s in both.values() for i in s["spikes"]}
     todo = sorted((p, reel["captions"][p]) for p in whole if reel["captions"][p])
     batches = [todo[k : k + EACH] for k in range(0, len(todo), EACH)]
     print(f"{len(todo)} captions in {len(batches)} sessions", flush=True)

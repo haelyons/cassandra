@@ -2,16 +2,17 @@
 RecIF holds no frame of any video: the model reads a video as its three codes, and we can read it only by the
 caption RecIF gives it (pid2caption's dense_caption). For each neuron of units.CHOSEN and each of its readers
 (units.READERS), from s_units' recordings at the last token of every video of 1200 histories:
-- its reels: the TOP videos of highest mean activation over the histories they are in, and the OPPOSITE of
-  lowest, each with its codes, its activation in each history it is in (KEEP at most) and its caption;
+- its reels: the TOP videos of highest mean activation over the histories they are in, the TOP_REPEATED of
+  highest among videos in 3 or more, and the OPPOSITE of lowest, each with its codes, its activation in each
+  history it is in (KEEP at most) and its caption;
 - the share of its variance over videos seen in 3 or more histories that is the video's own;
 - its activation at every video, as a histogram, and at the end of every history;
 - its mean activation at the videos of each first code seen MIN_CODE times or more, the BEST codes by it, and
   how far a code's mean goes with the mean of its NEIGHBOURS nearest in the model's input embedding
   (Spearman's rho over codes): near 1, what it fires for is a region of the space the model reads codes in;
-and for each chosen neuron its scroll, on its pole (the sign of the larger of its 0.1th and 99.9th percentiles
-at videos): the history with the most videos at half that percentile or beyond, with its activation and its
-readers' at every video and at the end, and the SPIKES videos furthest along its pole;
+and for each chosen neuron and each of its poles a scroll: the history with the most videos at half its 99.9th
+percentile at videos or more (at half its 0.1th or less), with its activation and its readers' at every video
+and at the end, and the SPIKES videos furthest along the pole;
 and the 8192 first codes placed by t-SNE of the model's input embeddings of them.
 
 Kept in ~/data/runs/s_reel/<run>/reel.json.
@@ -31,7 +32,7 @@ from transformers import AutoTokenizer
 from cassandra import data, items, model, units
 
 CHOSEN_RUN, READERS_RUN = "20261202-f07d219", "20261202-f855dce"
-TOP, OPPOSITE, KEEP, SPIKES, BEST, MIN_CODE, NEIGHBOURS, BINS, CHARS, SHORT, SEED = 8, 4, 40, 6, 8, 5, 10, 60, 260, 70, 0
+TOP, TOP_REPEATED, OPPOSITE, KEEP, SPIKES, BEST, MIN_CODE, NEIGHBOURS, BINS, CHARS, SHORT, SEED = 8, 6, 4, 40, 6, 8, 5, 10, 60, 260, 70, 0
 KEY = ["uid", "position", "pid"]
 
 
@@ -79,8 +80,8 @@ def main():
     full, short = set(), set()
     for name in chosen + readers:
         s = t.groupby("pid")[name].agg(["mean", "size"])
-        top, opp = s.nlargest(TOP, "mean"), s.nsmallest(OPPOSITE, "mean")
-        acts = t[t.pid.isin(top.index.union(opp.index))].groupby("pid")[name].apply(lambda x: r4(x.head(KEEP)))
+        top, opp, rep = s.nlargest(TOP, "mean"), s.nsmallest(OPPOSITE, "mean"), s[s["size"] >= 3].nlargest(TOP_REPEATED, "mean")
+        acts = t[t.pid.isin(top.index.union(opp.index).union(rep.index))].groupby("pid")[name].apply(lambda x: r4(x.head(KEEP)))
         reel = lambda d: [dict(pid=int(p), code=[int(v) for v in codes.loc[p]], mean=round(float(m), 4), n=int(k), acts=acts[p]) for p, m, k in d.itertuples()]
         m = t.groupby("a")[name].mean().reindex(range(8192)).to_numpy(dtype=float, copy=True)
         m[~seen] = np.nan
@@ -91,31 +92,35 @@ def main():
             best.append(dict(a=int(a), mean=round(float(m[a]), 4), n=int(n_code[a]), pid=int(v.pid.iloc[int(np.argmax(v[name].to_numpy()))])))
         counts, edges = np.histogram(t[name], bins=BINS)
         out["units"][name] = dict(reads=reads.get(name), own=round(float(repeated.groupby("pid")[name].mean().var() / repeated[name].var()), 3),
-                                  reels=reel(top), opposite=reel(opp), videos=dict(edges=r4(edges), counts=counts.tolist()), end=r4(end[name]),
+                                  reels=reel(top), repeated=reel(rep), opposite=reel(opp), videos=dict(edges=r4(edges), counts=counts.tolist()), end=r4(end[name]),
                                   codes=r4(m), near_rho=round(float(rho), 3), best=best)
-        full |= set(top.index) | set(opp.index) | {b["pid"] for b in best}
+        full |= set(top.index) | set(rep.index) | set(opp.index) | {b["pid"] for b in best}
     for c in chosen:
-        lo, hi = t[c].quantile([0.001, 0.999])
-        sign = 1 if abs(hi) >= abs(lo) else -1
-        along = sign * t[c]
-        k = t.assign(fired=along >= 0.5 * along.quantile(0.999), along=along).groupby("uid").agg(fired=("fired", "sum"), total=("along", "sum"))
-        uid = k.sort_values(["fired", "total"]).index[-1]
-        h = t[t.uid == uid].sort_values("position")
-        spikes = h.assign(along=sign * h[c]).sort_values("along", ascending=False).drop_duplicates("pid").head(SPIKES)
         mine = [c, *[r for r in readers if reads[r][0] == c]]
-        out["scrolls"][c] = dict(held_out=bool(h.held_out.iloc[0]), sign=sign, threshold=round(float(0.5 * (hi if sign > 0 else lo)), 4), fired=int(k.loc[uid, "fired"]),
-                                 pids=[int(p) for p in h.pid], spikes=[int(p) for p in spikes.position],
-                                 acts={x: r4(h[x]) for x in mine}, end={x: round(float(end.loc[uid, x]), 4) for x in mine})
-        full |= set(spikes.pid)
-        short |= set(h.pid)
+        out["scrolls"][c] = {}
+        for pole, sign in (("pos", 1), ("neg", -1)):
+            along = sign * t[c]
+            threshold = 0.5 * along.quantile(0.999)
+            k = t.assign(fired=along >= threshold, along=along).groupby("uid").agg(fired=("fired", "sum"), total=("along", "sum"))
+            uid = k.sort_values(["fired", "total"]).index[-1]
+            h = t[t.uid == uid].sort_values("position")
+            spikes = h.assign(along=sign * h[c]).sort_values("along", ascending=False).drop_duplicates("pid").head(SPIKES)
+            out["scrolls"][c][pole] = dict(held_out=bool(h.held_out.iloc[0]), threshold=round(float(sign * threshold), 4), fired=int(k.loc[uid, "fired"]),
+                                           pids=[int(p) for p in h.pid], spikes=[int(p) for p in spikes.position],
+                                           acts={x: r4(h[x]) for x in mine}, end={x: round(float(end.loc[uid, x]), 4) for x in mine})
+            full |= set(spikes.pid)
+            short |= set(h.pid)
     caps = items.captions(full | short)
     out["captions"] = {str(p): caps.get(p, "")[: CHARS if p in full else SHORT] for p in full | short}
     json.dump(out, open(f"{data.out()}/reel.json", "w"), ensure_ascii=False)
     for name, u in out["units"].items():
         r = u["reels"][0]
         print(f"{name} own {u['own']} near_rho {u['near_rho']} | top {r['mean']:.3g} n={r['n']} {out['captions'][str(r['pid'])][:60]}", flush=True)
-    for c, s in out["scrolls"].items():
-        print(f"{c} scroll: {len(s['pids'])} videos, {s['fired']} at {s['threshold']:.3g} or more, held_out {s['held_out']}, end {s['end']}", flush=True)
+    for c, both in out["scrolls"].items():
+        for pole, s in both.items():
+            print(f"{c} {pole} scroll: {len(s['pids'])} videos, {s['fired']} at {s['threshold']:.3g} or beyond, held_out {s['held_out']}, end {s['end']}", flush=True)
+    for name, u in out["units"].items():
+        print(name, "seen in 3+:", " | ".join(f"{r['mean']:.3g} n={r['n']} sd={np.std(r['acts']):.2g} {out['captions'][str(r['pid'])][:24]}" for r in u["repeated"][:3]), flush=True)
     missing = sum(1 for v in out["captions"].values() if not v)
     print(f"{len(out['captions'])} captions, {missing} missing", flush=True)
 
