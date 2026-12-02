@@ -12,6 +12,7 @@ does not read (s_codebook).
 - Code and data only. No specs, plans, reports, figures or tables in the repo.
 - The repo describes only what exists. No TODOs or planned work.
 - No smoke tests or test suites. Run the real thing and fix what breaks.
+- `AI-DECLARATION.md` declares how AI was used, in the format of AI-DECLARATION.md 0.1.2; keep it true.
 
 ## Code
 - `cassandra/` is the core. `scripts/` holds what we run, each named `s_<what>.py`.
