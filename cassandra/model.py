@@ -86,6 +86,38 @@ class Edit:
             h.remove()
 
 
+class Units:
+    """Runs the model and keeps each unit's activation (cassandra/units.py) at every position."""
+
+    def __init__(self, model, units):
+        self.model, self.units = model, units
+        self.by = {}
+        for i, u in enumerate(units):
+            self.by.setdefault(u.layer, []).append(i)
+        self.w = {l: torch.as_tensor(np.stack([units[i].vector() for i in ix], 1)).to(model.device, model.dtype) for l, ix in self.by.items()}
+
+    @torch.no_grad()
+    def __call__(self, x, mask, **kw):
+        """The model's output and (rows, positions, units) float32 activations."""
+        kept = {}
+
+        def hook(l):
+            def keep(mod, args):
+                kept[l] = (args[0] @ self.w[l]).float()
+            return keep
+
+        handles = [self.model.model.layers[l].mlp.down_proj.register_forward_pre_hook(hook(l)) for l in self.by]
+        try:
+            out = self.model(input_ids=x, attention_mask=mask, **kw)
+        finally:
+            for h in handles:
+                h.remove()
+        acts = torch.zeros(*x.shape, len(self.units), device=x.device)
+        for l, ix in self.by.items():
+            acts[:, :, ix] = kept[l]
+        return out, acts
+
+
 class Neurons:
     """Runs the model and keeps the neurons of `layers` at given positions of each row."""
 
