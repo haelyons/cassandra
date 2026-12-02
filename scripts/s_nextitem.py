@@ -15,7 +15,7 @@ import numpy as np
 import pyarrow.parquet as pq
 from scipy.stats import binomtest
 
-from cassandra import data, model, users
+from cassandra import data, model, rank, users
 
 N, GROUP, CHECK, SEED = 200, 10, 50, 0
 
@@ -44,13 +44,10 @@ def main():
     for (i, j), v in zip(where, model.logprob(tok, m, prompts, conts, batch=8)):
         s[i, j % GROUP] = v
     own = s[np.arange(N), np.arange(N) % GROUP]
-    blocks = s.reshape(N // GROUP, GROUP, GROUP)
-    by_history = np.concatenate([(b > np.diag(b)[None, :]).sum(0) + 1 for b in blocks])  # for target j, the rank of its own history
-    by_target = (s > own[:, None]).sum(1) + 1  # for history i, the rank of its own next video
     summary = {}
-    for name, rank in (("own history, target fixed", by_history), ("own next video, history fixed", by_target)):
-        first = int((rank == 1).sum())
-        summary[name] = dict(n=N, first=first, share_first=first / N, mean_rank=float(rank.mean()), p_vs_chance=binomtest(first, N, 1 / GROUP, alternative="greater").pvalue)
+    for name, where in (("own history, target fixed", rank.own_by_column(s)), ("own next video, history fixed", rank.own(s))):
+        first = int((where == 1).sum())
+        summary[name] = dict(n=N, first=first, share_first=first / N, mean_rank=float(where.mean()), p_vs_chance=binomtest(first, N, 1 / GROUP, alternative="greater").pvalue)
         print(name, json.dumps(summary[name]), flush=True)
     summary["own_lp_median"] = float(np.median(own))
     out = data.out()

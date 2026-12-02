@@ -1,0 +1,177 @@
+"""One plot to a result of ours: does the model read a dataset's codes as their videos (s_codebook), does it
+read the person (s_nextitem), what of a profile do its neurons hold, layer by layer, beside the videos
+alone (s_decode), do single neurons hold up on users who did not train it (s_decode), and does moving the
+neurons move the recommendation (s_steer)? Under each plot stands its script's docstring.
+
+python -m view.build [dir]            writes index.html to dir, view/dist by default, from the runs of RUNS in the HF dataset
+python -m http.server -d view/dist    serves it on http://localhost:8000
+
+One Inspect Viz HtmlPage. The data is inline; the scripts come from cdn.jsdelivr.net.
+"""
+
+import ast
+import html
+import json
+import os
+import sys
+
+import numpy as np
+import pandas as pd
+from inspect_viz import Data
+from inspect_viz.mark import bar_y, dot, line, rule_x, rule_y
+from inspect_viz.plot import HtmlPage, legend, plot
+
+from cassandra import data, rank
+
+OUT = "view/dist"
+RUNS = dict(s_codebook="20261202-43460ab", s_nextitem="20261202-9361bda", s_decode="20261202-3348aca", s_steer="20261202-875c530")
+GROUP = 10  # the size of a group in s_codebook and s_nextitem: chance puts its own first one time in GROUP
+KINDS = {"who": ("female", "age", "minor"), "money": ("tips_live", "tips_live_yuan", "pays_games", "pays_drama", "buys"),
+         "ad clicked": None, "searched": ("searched",), "did with videos": None}
+KIND = dict(color_domain=list(KINDS), color_range=["#2a78d6", "#eb6834", "#1baf7a", "#e34948", "#6250d6"])
+SET = dict(color_domain=["held out", "trained, not fitted"], color_range=["#eb6834", "#2a78d6"])
+# What users.ADS's categories, the ads' first-level industries as the profiles name them, are in English.
+GLOSS = {"游戏": "games", "金融": "finance", "短剧小说": "short drama/fiction", "网络视听": "online video/audio", "电商平台": "e-commerce",
+         "工具类软件": "tool apps", "教育": "education", "医疗健康": "health", "社交通讯": "social/messaging"}
+
+
+def kind(label):
+    if label.startswith("ad_"):
+        return "ad clicked"
+    if label.startswith("rate_"):
+        return "did with videos"
+    if label.startswith("search_"):
+        return "searched"
+    return next(k for k, v in KINDS.items() if v and label in v)
+
+
+def named(label):
+    return f"ad: {GLOSS[label[3:]]}" if label.startswith("ad_") else label
+
+
+def kinds(labels):
+    """KIND's colours for the kinds of `labels` alone, so that a legend names only what its plot draws."""
+    present = [k for k in KIND["color_domain"] if k in {kind(l) for l in labels}]
+    return dict(color_domain=present, color_range=[KIND["color_range"][KIND["color_domain"].index(k)] for k in present])
+
+
+def doc(script):
+    return ast.get_docstring(ast.parse(open(f"scripts/{script}.py").read()))
+
+
+def frame(df):
+    return Data.from_dataframe(df.reset_index(drop=True))
+
+
+def codebook():
+    s = json.load(open(data.fetch("s_codebook", RUNS["s_codebook"], "summary.json")))["summary"]
+    d = pd.DataFrame([dict(codes=k.split(" codes, ")[0], form=k.split(" codes, ")[1].removesuffix(" form"), **v) for k, v in s.items()])
+    d = d.rename(columns=dict(first="own_first", n="captions"))  # "first" names a SQL aggregate to the page's DuckDB
+    return ("share_first = own_first / captions, by form · colour: whose codes · grey line: 1 / 10",
+            [plot(rule_x(x=[1 / GROUP], stroke="#999"), dot(frame(d), x="share_first", y="form", fill="codes", r=7, channels=dict(own_first="own_first", captions="captions", p="p_vs_chance")),
+                  x_domain=[0, 1], x_label="share_first", y_label=None, margin_left=150, width=620, height=230, grid=True,
+                  legend=legend("color", frame_anchor="bottom"), color_domain=["recif", "explorer"], color_range=["#1baf7a", "#9a9a96"])],
+            ["own_first: captions whose own code made them the likeliest of their group's", "captions: captions asked of"])
+
+
+def nextitem():
+    s = np.load(data.fetch("s_nextitem", RUNS["s_nextitem"], "scores.npy"))
+    rows = [dict(asked=name, rank=str(k), share=float(np.mean(where == k))) for name, where in (("own history, next video fixed", rank.own_by_column(s)),
+                                                                                                ("own next video, history fixed", rank.own(s))) for k in range(1, GROUP + 1)]
+    return ("share = users whose own stands at rank / users, by rank · grey line: 1 / 10",
+            [plot(rule_y(y=[1 / GROUP], stroke="#999"), bar_y(frame(pd.DataFrame(rows)), x="rank", y="share", fx="asked", fill="#2a78d6"),
+                  x_domain=[str(k) for k in range(1, GROUP + 1)], x_label="rank", y_label="share", fx_label=None, width=760, height=260, grid=True)],
+            [f"users: {len(s)}", "rank: where the user's own scores among the ten of its group, 1 the highest (cassandra/rank.py)"])
+
+
+def readout():
+    r = pd.read_csv(data.fetch("s_decode", RUNS["s_decode"], "readout.csv"))
+    layers = r[r.representation.str.startswith("layer")].assign(layer=lambda d: d.representation.str.split().str[1].astype(int))
+    long = pd.concat([layers.assign(set="held out", score=layers.held_out), layers.assign(set="trained, not fitted", score=layers.val)])
+    plots = []
+    for label in r.label.unique():
+        d, base = long[(long.label == label) & long.score.notna()], r[r.label == label].set_index("representation")
+        rules = [rule_y(y=[base.loc["first codes watched", c]], stroke=SET["color_range"][i], stroke_dasharray="4 3", stroke_opacity=0.8)
+                 for i, c in enumerate(("held_out", "val")) if not np.isnan(base.loc["first codes watched", c])]
+        metric = "rho" if label in ("age", "tips_live_yuan") or label.startswith("rate_") else "AUC"
+        plots.append(plot(*rules, line(frame(d), x="layer", y="score", stroke="set"), title=f"{named(label)} · {metric}", x_domain=[0, 35], x_label="layer", y_label=None,
+                          width=250, height=170, grid=True, margin_top=30, **SET))
+    return ("score against layer, held_out (orange) and val (blue), per label · dashed: the same read-out of first codes watched",
+            plots, ["held_out: score among the users held out from the model's training", "val: score among trained users the read-out was not fitted on",
+                    "AUC for a label of 0 and 1; rho, Spearman's, for a number", "a rate_ label is known of trained users only"])
+
+
+def neurons():
+    n = pd.read_json(data.fetch("s_decode", RUNS["s_decode"], "neurons.json"))
+    n = n[n.held_out.notna()].assign(kind=lambda d: d.label.map(kind), name=lambda d: d.label.map(named), unit=lambda d: "L" + d.layer.astype(str) + "." + d.neuron.astype(str))
+    edge = float(n.null_max.max())
+    return (f"held_out against trained, the ten strongest neurons of each label · dashed: held_out = trained · grey lines: ±{edge:.3f}, the largest shuffled_max of any label",
+            [plot(*(rule_x(x=[v], stroke="#bbb") for v in (-edge, edge)), *(rule_y(y=[v], stroke="#bbb") for v in (-edge, edge)),
+                  line(x=[-0.5, 0.5], y=[-0.5, 0.5], stroke="#777", stroke_dasharray="4 4"),
+                  dot(frame(n[["trained", "held_out", "kind", "name", "unit", "beyond_codes", "null_max"]]), x="trained", y="held_out", fill="kind", r=4, fill_opacity=0.75,
+                      channels=dict(attribute="name", neuron="unit", beyond_codes="beyond_codes", shuffled_max="null_max")),
+                  x_domain=[-0.5, 0.5], y_domain=[-0.5, 0.5], x_label="trained", y_label="held_out", width=520, height=520, grid=True,
+                  legend=legend("color", frame_anchor="bottom"), **kinds(n.label))],
+            ["trained, held_out: AUC - 0.5 for a label of 0 and 1, rho for a number, among trained users and among held-out users",
+             "shuffled_max: the largest |trained| of any neuron of any layer with the label shuffled among users",
+             f"neurons: {len(n)}, of {n.label.nunique()} labels"])
+
+
+def steer():
+    t = pd.read_csv(data.fetch("s_steer", RUNS["s_steer"], "steer.csv"))
+    t = t[t.move != "floor"].assign(kind=lambda d: d.label.map(kind), name=lambda d: d.label.map(named), side=lambda d: d.label + np.where(d.k > 0, "+", "-"))
+    d = frame(t[["k", "toward_label", "label", "name", "side", "kind", "move", "scope", "kl", "mass_on_label_codes"]])
+    return ("toward_label against k, a line per label and sign of k (k = 0 is not run), per move and scope · grey line: 0",
+            [plot(rule_y(y=[0], stroke="#999"), line(d, x="k", y="toward_label", z="side", stroke="kind", fx="move", fy="scope", stroke_opacity=0.7),
+                  dot(d, x="k", y="toward_label", fill="kind", fx="move", fy="scope", r=3, channels=dict(attribute="name", kl="kl", mass_on_label_codes="mass_on_label_codes")),
+                  x_domain=[-1.1, 1.1], x_ticks=[-1, -0.5, 0.5, 1], y_domain=[-0.7, 0.7], x_label="k", y_label="toward_label", fx_label=None, fy_label=None,
+                  width=800, height=520, margin_right=90, grid=True, legend=legend("color", frame_anchor="bottom"), **kinds(t.label))],
+            ["toward_label: Spearman's rho, over first codes the trained users watch, of the change in prediction with how much more the label's users watch each",
+             "k: the move, in differences between the mean neurons of the label's users and of the others", "move: that difference, or a random direction of the same size at each layer",
+             "scope: at the layer where the label's read-out does best, or at every layer"])
+
+
+SECTIONS = [("A", "s_codebook", codebook), ("B", "s_nextitem", nextitem), ("C", "s_decode", readout), ("D", "s_decode", neurons), ("E", "s_steer", steer)]
+
+
+def build():
+    page, parts = HtmlPage(), []
+    shown = lambda c: f"<div>{page.fragment(c)}</div>"
+    for key, script, make in SECTIONS:
+        heading, comps, lines = make()
+        parts.append(f'<section id="s{key}"><h2>{key}. {script} · run {RUNS[script]}</h2><h3>{html.escape(heading)}</h3><div class="row">' + "".join(map(shown, comps)) + "</div>"
+                     + '<ul class="defs">' + "".join(f"<li>{html.escape(l)}</li>" for l in lines) + "</ul>"
+                     + f'<details class="told"><summary>scripts/{script}.py</summary><pre>{html.escape(doc(script))}</pre></details></section>')
+    nav = f'<p class="nav">{" · ".join(f"<a href=#s{k}>{k} {s}</a>" for k, s, _ in SECTIONS)} — data: {data.DATASET}</p>'
+    return PAGE.format(head=page.head(), body=nav + "\n".join(parts))
+
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>cassandra</title>
+<style>
+body {{ margin: 0; padding: 0 16px 40px; background: #fcfcfb; color: #0b0b0b; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans CJK SC", "PingFang SC", Arial, sans-serif; }}
+.nav {{ font-size: 13px; color: #52514e; position: sticky; top: 0; background: #fcfcfb; padding: 8px 0; border-bottom: 1px solid #ccc; margin: 0; z-index: 10; }}
+section {{ margin-top: 28px; scroll-margin-top: 50px; }}
+h2 {{ font-size: 17px; margin: 0 0 4px; }}
+h3 {{ font: 600 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 10px 0 6px; overflow-wrap: anywhere; }}
+.row {{ display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }}
+.row > div {{ max-width: 100%; overflow-x: auto; }}
+.defs {{ margin: 6px 0 0; padding: 0; list-style: none; font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #52514e; overflow-wrap: anywhere; }}
+.defs li {{ margin: 0 0 3px; }}
+.told summary {{ cursor: pointer; font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 6px 0; }}
+.told pre {{ margin: 2px 0 6px; padding: 8px 10px; max-width: 1100px; background: #f1f0ec; font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }}
+@media (max-width: 800px) {{ body {{ padding: 0 10px 40px; }} .row svg[class^="plot-"] {{ max-width: none; }} }}
+</style>
+{head}
+</head><body>
+{body}
+</body></html>
+"""
+
+
+if __name__ == "__main__":
+    out = sys.argv[1] if len(sys.argv) > 1 else OUT
+    os.makedirs(out, exist_ok=True)
+    with open(f"{out}/index.html", "w") as f:
+        f.write(build())
+    print(f"{out}/index.html", os.path.getsize(f"{out}/index.html"), "bytes")

@@ -5,7 +5,7 @@ published, in the HF dataset as <script>/<run>/.
 import os
 import sys
 
-from huggingface_hub import HfApi
+from huggingface_hub import HfApi, hf_hub_download
 
 DATASET = "hal2k/cassandra-data"
 
@@ -29,6 +29,11 @@ def of(script, name):
     if not os.path.isdir(d):
         raise FileNotFoundError(f"no run {name} of {script} at {d}")
     return d
+
+
+def fetch(script, name, file):
+    """A file of a run of `script` as the HF dataset holds it, in the local hub cache."""
+    return hf_hub_download(DATASET, f"{script}/{name}/{file}", repo_type="dataset", token="proxy-injected")
 
 
 def upload(src, dst):

@@ -14,7 +14,7 @@ import json
 import numpy as np
 from scipy.stats import binomtest
 
-from cassandra import data, items, model
+from cassandra import data, items, model, rank
 
 N, GROUP, CHARS, SEED = 300, 10, 120, 0
 FORMS = {
@@ -36,8 +36,7 @@ def ranks(tok, m, form, code, text):
     s = np.full((N, GROUP), np.nan)
     for (j, i), v in zip(where, model.logprob(tok, m, prompts, conts)):
         s[j, i % GROUP] = v
-    own = s[np.arange(N), np.arange(N) % GROUP]
-    return s, (s > own[:, None]).sum(1) + 1
+    return s, rank.own(s)
 
 
 def main():
@@ -55,10 +54,10 @@ def main():
         text = caps.loc[pids].str[:CHARS].tolist()
         conditions = {f: (FORMS[f], abc) for f in FORMS} | {"recif, own a only": (FORMS["recif"], np.c_[abc[:, :1], rest[:, 1:]])}
         for name, (form, code) in conditions.items():
-            s, rank = ranks(tok, m, form, code, text)
-            first = int((rank == 1).sum())
+            s, where = ranks(tok, m, form, code, text)
+            first = int((where == 1).sum())
             key = f"{source} codes, {name} form"
-            summary[key] = dict(n=N, first=first, share_first=first / N, mean_rank=float(rank.mean()), p_vs_chance=binomtest(first, N, 1 / GROUP, alternative="greater").pvalue)
+            summary[key] = dict(n=N, first=first, share_first=first / N, mean_rank=float(where.mean()), p_vs_chance=binomtest(first, N, 1 / GROUP, alternative="greater").pvalue)
             np.save(f"{out}/scores_{source}_{name.replace(', ', '_').replace(' ', '_')}.npy", s)
             print(key, json.dumps(summary[key]), flush=True)
         for k in range(4):
