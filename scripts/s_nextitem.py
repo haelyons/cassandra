@@ -27,7 +27,7 @@ def main():
     tok, m = model.load()
     for row in t.head(CHECK).itertuples():
         user = "".join(c["text"] for c in next(x for x in json.loads(row.messages) if x["role"] == "user")["content"])
-        theirs = user[: user.rindex("<|sid_end|>") + len("<|sid_end|>")]
+        theirs = user[user.index("<|sid_begin|>") : user.rindex("<|sid_end|>") + len("<|sid_end|>")]  # some phrasings put words before it
         if len(row.hist_pid) <= users.MAX and f"<|im_start|>user\n{theirs}{users.ASK}<|im_end|>" not in users.prompt(tok, row.hist_pid):
             raise ValueError(f"the history users.prompt gives differs from the task's for uid {json.loads(row.metadata)['uid']}")
     print(f"users.prompt gives the task's history for the first {CHECK} users", flush=True)
