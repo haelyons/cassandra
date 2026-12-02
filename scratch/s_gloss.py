@@ -1,10 +1,11 @@
 """What do the videos of a run of s_reel show, in English? Each caption that run keeps whole (its reels, the
 videos of its best first codes and of its scrolls' spikes) is glossed by MODEL in a bare session (no tools,
 settings, MCP or session, an empty system prompt, run from an empty directory), EACH captions to a session.
+A caption an earlier run of s_gloss glossed, given as a local copy of its gloss.json, is not glossed again.
 
 Runs here, not on a machine. Kept in ~/data/runs/s_gloss/<run>/gloss.json, pid -> gloss.
 
-python -m scratch.s_gloss <local copy of a run of s_reel's reel.json>
+python -m scratch.s_gloss <local copy of a run of s_reel's reel.json> [<local copy of an earlier run's gloss.json>]
 """
 
 import json
@@ -47,15 +48,17 @@ def main():
     whole = {str(r["pid"]) for u in reel["units"].values() for r in u["reels"] + u["repeated"] + u["opposite"]}
     whole |= {str(b["pid"]) for u in reel["units"].values() for b in u["best"]}
     whole |= {str(s["pids"][i]) for both in reel["scrolls"].values() for s in both.values() for i in s["spikes"]}
-    todo = sorted((p, reel["captions"][p]) for p in whole if reel["captions"][p])
+    earlier = json.load(open(sys.argv[2])) if len(sys.argv) > 2 else {}
+    kept = {p: earlier[p] for p in whole if p in earlier}
+    todo = sorted((p, reel["captions"][p]) for p in whole if reel["captions"][p] and p not in kept)
     batches = [todo[k : k + EACH] for k in range(0, len(todo), EACH)]
-    print(f"{len(todo)} captions in {len(batches)} sessions", flush=True)
-    out, cost = {}, 0.0
+    print(f"{len(kept)} glossed before, {len(todo)} captions in {len(batches)} sessions", flush=True)
+    out, cost = dict(kept), 0.0
     with ThreadPoolExecutor(WORKERS) as pool:
         for got, c in pool.map(gloss, batches):
             out |= got
             cost += c
-            print(f"{len(out)}/{len(todo)} glossed, ${cost:.2f}", flush=True)
+            print(f"{len(out) - len(kept)}/{len(todo)} glossed, ${cost:.2f}", flush=True)
     json.dump(out, open(f"{data.out()}/gloss.json", "w"), ensure_ascii=False, indent=1)
 
 
