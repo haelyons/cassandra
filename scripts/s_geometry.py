@@ -33,7 +33,6 @@ def main():
     summary = dict(codes=len(keep), tags=len(set(label)), purity_mean=float(purity.mean()), purity_mean_codes_shuffled=float(shuffled_purity))
     tok, m = model.load()
     ids = tok.convert_tokens_to_ids([f"<s_a_{a}>" for a in keep])
-    same = label[:, None] == label[None, :]
     upper = np.triu_indices(len(keep), 1)
     for name, w in (("input", m.get_input_embeddings().weight), ("output", m.lm_head.weight)):
         e = torch.nn.functional.normalize(w[ids].detach().float(), dim=-1)

@@ -5,6 +5,7 @@ through the machine's Jupyter server. The filesystem cassandra-<region> is mount
 python -m cassandra.lam up [type]           launches the machine where its type has capacity, then sets it up with node.sh
 python -m cassandra.lam ls                  machines and filesystems
 python -m cassandra.lam run <command>       ships the committed tree, runs <command> in it and prints its log
+python -m cassandra.lam fetch <dataset> <file ...>   the machine downloads files of an HF dataset to ~/data/<dataset>/
 python -m cassandra.lam put <local> <remote>
 python -m cassandra.lam get <remote> <local>
 python -m cassandra.lam down
@@ -163,6 +164,21 @@ export HF_HOME=~/data/hf HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
     return tail(m, job)
 
 
+def fetch(repo, files):
+    """Has the machine download `files` of dataset `repo`, which may be gated, to ~/data/<repo>/. Only here
+    is a request authenticated, so each file is resolved here to the hub's redirect, a link that needs no
+    token and expires; the machine follows that. The links are not printed."""
+    m = need()
+    lines = ["set -eo pipefail"]
+    for f in files:
+        r = httpx.head(f"https://huggingface.co/datasets/{repo}/resolve/main/{f}", headers=AUTH, timeout=60)
+        if r.status_code != 302:
+            raise RuntimeError(f"{repo}/{f}: the hub answered {r.status_code}, not a redirect")
+        dest = f"~/data/{repo.split('/')[-1]}/{f}"
+        lines.append(f"mkdir -p $(dirname {dest}) && curl -fsS -o {dest}.part '{r.headers['location']}' && mv {dest}.part {dest} && ls -l {dest}")
+    return tail(m, submit(m, "\n".join(lines) + "\n"))
+
+
 def up(kinds):
     m = machine()
     if m is None:
@@ -204,6 +220,8 @@ def main():
         sys.exit(up(tuple(args) or TYPES))
     if cmd == "run":
         sys.exit(run(" ".join(args)))
+    if cmd == "fetch":
+        sys.exit(fetch(args[0], args[1:]))
     if cmd == "put":
         put(need(), args[1], open(args[0], "rb").read())
     elif cmd == "get":
