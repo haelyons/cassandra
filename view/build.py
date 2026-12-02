@@ -3,7 +3,8 @@ read the person (s_nextitem), what of a profile do its neurons hold, layer by la
 alone (s_decode), do single neurons hold up on users who did not train it (s_decode), and does moving the
 neurons move the recommendation (s_steer)? Along how many directions do users differ (s_axes), does a unit at
 the end follow the videos it fires for or what was watched lately (s_battery), and does a blind reader's label
-of a unit predict it on videos it has not seen (s_read)? Under each plot stands its script's docstring.
+of a unit predict it on videos it has not seen (s_read), and which later neurons does a chosen neuron move
+(s_reach)? Under each plot stands its script's docstring.
 
 python -m view.build [dir]            writes index.html to dir, view/dist by default, from the runs of RUNS in the HF dataset
 python -m http.server -d view/dist    serves it on http://localhost:8000
@@ -27,7 +28,7 @@ from cassandra import data, rank
 
 OUT = "view/dist"
 RUNS = dict(s_codebook="20261202-43460ab", s_nextitem="20261202-9361bda", s_decode="20261202-3348aca", s_steer="20261202-875c530", s_axes="20261202-93509ee",
-            s_battery="20261202-f07d219", s_read="20261202-f3b21d1")
+            s_battery="20261202-f07d219", s_read="20261202-f3b21d1", s_reach="20261202-7f4bc7b")
 GROUP = 10  # the size of a group in s_codebook and s_nextitem: chance puts its own first one time in GROUP
 KINDS = {"who": ("female", "age", "minor"), "money": ("tips_live", "tips_live_yuan", "pays_games", "pays_drama", "buys"),
          "ad clicked": None, "searched": ("searched",), "did with videos": None}
@@ -175,8 +176,21 @@ def read():
             ["balanced accuracy: the mean of the right share among videos that fire the unit and among those that barely do, over two readers", "reading: the first reader's revised label, after A"])
 
 
+def reach():
+    r = json.load(open(data.fetch("s_reach", RUNS["s_reach"], "reach.json")))
+    rows = [dict(writer=u, scope=s, reader=f"L{x['layer']}.{x['neuron']}", layer=x["layer"], effect_sd=x["effect_sd"], t=x["t"], tracks=", ".join(f"{k} {v:+.2f}" for k, v in x["profile"].items()))
+            for u, v in r.items() if u != "captions" for s in ("end", "history") for x in v[s]["readers"]]
+    d = pd.DataFrame(rows)
+    plots = [plot(rule_y(y=[0], stroke="#999"), dot(frame(d[d.writer == u]), x="layer", y="effect_sd", fill="scope", r=4, channels=dict(reader="reader", t="t", tracks="tracks")),
+                  title=f"{u} → readers", x_domain=[r[u]["layer"], 36], x_label="layer", y_label=None, width=250, height=170, grid=True, margin_top=30,
+                  color_domain=["end", "history"], color_range=["#2a78d6", "#eb6834"]) for u in d.writer.unique()]
+    return ("effect_sd against the reader's layer, a dot per reader, per chosen neuron · blue: scaled at the end, orange: over the history",
+            plots, ["effect_sd: a later neuron's change at the end when the chosen neuron goes from 0 to 3 times itself, over 3, in standard deviations of the later neuron across users",
+                    "readers kept: |t| of 4 or more over 40 users, the 15 largest per scope", "tracks: the profile labels the reader's own activation at the end correlates with most"])
+
+
 SECTIONS = [("A", "s_codebook", codebook), ("B", "s_nextitem", nextitem), ("C", "s_decode", readout), ("D", "s_decode", neurons), ("E", "s_steer", steer),
-            ("F", "s_axes", axes), ("G", "s_battery", battery), ("H", "s_read", read)]
+            ("F", "s_axes", axes), ("G", "s_battery", battery), ("H", "s_read", read), ("I", "s_reach", reach)]
 
 
 def build():
