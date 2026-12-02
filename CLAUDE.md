@@ -23,6 +23,9 @@ does not read (s_codebook).
   in the plainest words, its heading the variable and expression it draws, under it what each variable is
   and its script's docstring. No other prose. `python -m view.build`, then serve `view/dist/`. That output
   is never committed; `python -m view.build space` puts it in the public HF Space `hal2k/cassandra`.
+- `scratch/` holds the reels page: `s_reel` gathers each chosen neuron's reels, scrolls and first codes from
+  s_units' recordings on the machine, `s_gloss` glosses their captions here, and `python -m scratch.reel <run of
+  s_reel> <run of s_gloss> <dir>` writes the page and its data, which are published as a private claude.ai artifact.
 - `README.md` holds the AI-DECLARATION badge, the links to the Space and the dataset, and where the
   question came from; nothing else.
   The code is under the MIT license (`LICENSE`).
