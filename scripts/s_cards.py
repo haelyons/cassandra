@@ -9,10 +9,11 @@ each unit under an id drawn at random:
   highest for, the tenth it is lowest for, and all (users.labels and the rates of s_record, as shares);
 - what the edits of s_battery did at the end, as median changes;
 - the first codes its output raises and lowers most (s_circuit), each with two videos that carry it.
-And the HELD videos of held-out users it is tested on: half at 30% of its strongest on the card or more, half
-under 5%, of which up to half are near misses, videos sharing a first code with a STRONG one.
+And two sets, A and B, of HELD videos of held-out users it is tested on, no video in both: in each, half at 30%
+of its strongest on the card or more, half under 5%, of which up to half are near misses, videos sharing a
+first code with a STRONG one.
 
-Kept in ~/data/runs/s_cards/<run>/: cards/<id>.md, heldout/<id>.json and, apart, key.json.
+Kept in ~/data/runs/s_cards/<run>/: cards/<id>.md, heldout/<id>.json (A and B) and, apart, key.json.
 
 python -m scripts.s_cards <run of s_units> <run of s_battery> <run of s_circuit>
 """
@@ -66,20 +67,22 @@ def main():
                  negative=c.sort_values("act").drop_duplicates("pid").head(NEGATIVE), random=c.sample(RANDOM, random_state=SEED).sort_values("act", ascending=False))
         seen = c.groupby("pid").filter(lambda g: len(g) >= 3)
         p["same"] = seen[seen.pid.isin(seen.groupby("pid").act.max().nlargest(SAME).index)]
-        h = held.rename(columns={u.name: "act"})[["pid", "a", "act"]].drop_duplicates("pid")
-        on = h[h.act >= 0.3 * peak]
-        off = h[h.act < 0.05 * peak]
+        h = held.rename(columns={u.name: "act"})[["pid", "a", "act"]].drop_duplicates("pid").sample(frac=1, random_state=SEED)
+        on, off = h[h.act >= 0.3 * peak], h[h.act < 0.05 * peak]
         near = off[off.a.isin(p["strong"].a)]
-        k_near = min(len(near), HELD // 4)
-        test = pd.concat([on.sample(min(len(on), HELD // 2), random_state=SEED).assign(fires=True, kind="fires"),
-                          near.sample(k_near, random_state=SEED).assign(fires=False, kind="near miss"),
-                          off[~off.pid.isin(near.pid)].sample(HELD // 2 - k_near, random_state=SEED).assign(fires=False, kind="barely")])
-        p["test"] = test.sample(frac=1, random_state=SEED).reset_index(drop=True)
+        k_near = min(len(near) // 2, HELD // 4)
+        far = off[~off.pid.isin(near.pid)]
+        k_on = min(len(on) // 2, HELD // 2)
+        p["test"] = {}
+        for s_, part in enumerate("AB"):
+            pick = lambda d, k, kind, fires: d.iloc[s_ * k : (s_ + 1) * k].assign(fires=fires, kind=kind)
+            test = pd.concat([pick(on, k_on, "fires", True), pick(near, k_near, "near miss", False), pick(far, HELD - k_on - k_near, "barely", False)])
+            p["test"][part] = test.sample(frac=1, random_state=SEED).reset_index(drop=True)
         p["peak"] = peak
         codes = {k: c[c.a == k].pid.drop_duplicates().head(2).tolist() for k in circuit[u.name]["raises"][:5] + circuit[u.name]["lowers"][:5]}
         p["codes"] = codes
         plan[u.name] = p
-        need |= {q for f in ("strong", "middle", "negative", "random", "same", "test") for q in p[f].pid} | {q for v in codes.values() for q in v}
+        need |= {q for f in ("strong", "middle", "negative", "random", "same") for q in p[f].pid} | {q for v in p["test"].values() for q in v.pid} | {q for v in codes.values() for q in v}
     caps = items.captions(need)
     out = data.out()
     os.makedirs(f"{out}/cards", exist_ok=True)
@@ -106,11 +109,11 @@ def main():
                     "## What its output raises and lowers in the prediction of the next video\n"
                     + "\n".join(f"- {'raises' if k in circuit[u.name]['raises'] else 'lowers'}: " + " | ".join(caps.get(x, "")[:SHORT] for x in v) for k, v in p["codes"].items() if v)]
         open(f"{out}/cards/{i}.md", "w").write("\n\n".join(sections) + "\n")
-        test = p["test"]
-        json.dump([dict(id=k + 1, text=caps.get(r.pid, "")[:200]) for k, r in enumerate(test.itertuples())], open(f"{out}/heldout/{i}.json", "w"), ensure_ascii=False, indent=1)
+        json.dump({part: [dict(id=k + 1, text=caps.get(r.pid, "")[:200]) for k, r in enumerate(test.itertuples())] for part, test in p["test"].items()},
+                  open(f"{out}/heldout/{i}.json", "w"), ensure_ascii=False, indent=1)
         key[i] = dict(unit=u.name, layer=u.layer, neuron=u.neuron, control=units.control(u), peak=p["peak"],
-                      held=[dict(id=k + 1, pid=int(r.pid), act=float(r.act), fires=bool(r.fires), kind=r.kind) for k, r in enumerate(test.itertuples())])
-        print(i, u.name, f"peak {p['peak']:.3g}", test.kind.value_counts().to_dict(), flush=True)
+                      held={part: [dict(id=k + 1, pid=int(r.pid), act=float(r.act), fires=bool(r.fires), kind=r.kind) for k, r in enumerate(test.itertuples())] for part, test in p["test"].items()})
+        print(i, u.name, f"peak {p['peak']:.3g}", {part: test.kind.value_counts().to_dict() for part, test in p["test"].items()}, flush=True)
     json.dump(key, open(f"{out}/key.json", "w"), indent=1)
 
 
