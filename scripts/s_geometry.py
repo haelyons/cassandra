@@ -36,7 +36,7 @@ def main():
     same = label[:, None] == label[None, :]
     upper = np.triu_indices(len(keep), 1)
     for name, w in (("input", m.get_input_embeddings().weight), ("output", m.lm_head.weight)):
-        e = torch.nn.functional.normalize(w[ids].float(), dim=-1)
+        e = torch.nn.functional.normalize(w[ids].detach().float(), dim=-1)
         cos = (e @ e.T).cpu().numpy()
         nn = np.argsort(-cos + np.eye(len(keep)) * 9, 1)[:, 0]
         for kind, lab in (("tags", label), ("tags shuffled", rng.permutation(label))):
