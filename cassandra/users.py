@@ -1,96 +1,89 @@
-"""Explorer's users: the videos shown to each over two weeks, in the order shown, with when and how each
-was watched; the windows of that history the model is given; and what is measured of a user beside them.
+"""RecIF's users: what each was shown, in order, and the platform's own profile of them.
 
-A user is a row of one of the ten parts of OneReason_UserProfile, named <part>-<row>. Times are
-milliseconds; hours of the day are Beijing's.
+The users of the release table trained the model. The users of the benchmark's test files did not;
+of those, the ones in the interactive and rec_reason tasks come with a profile. The model is given a
+user as RecIF's video task gives them (`prompt`), and what the profile says is read beside it (`labels`).
 """
 
+import json
 import re
 
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-from cassandra import items
+from cassandra import items, model
 
-SHOWN = dict(pid="video_history_sampled_pid_list", ts="video_history_ts_list", watch="video_history_watch_time_list",
-             duration="video_history_duration_list", done="video_history_play_done_list", like="video_history_like_list",
-             comment="video_history_comment_list", forward="video_history_forward_list", collect="video_history_collect_list",
-             neg="video_history_neg_feedback_list")
-NEXT = dict(next_pid="video_sampled_pid_list", next_ts="video_ts_list")
-OFF = dict(ads="outer_loop_history_action_pid_list_click_industry", live_game="live_hist_is_detect_game_live_list")
-BEIJING, HOUR, DAY = 8 * 3600_000, 3600_000, 86400_000
-SESSION_GAP = 30 * 60_000
-# Tags of play for money or of betting on chance: card and mahjong games, lottery, catch-the-fish games,
-# options and crypto, and gambling as a social topic.
-STAKES = re.compile("休闲棋牌|彩票|打麻将|纸牌与斗地主|钓鱼/捕鱼类游戏|期权|加密货币|黄赌毒|麻将馆")
+R = items.RECIF
+SYSTEM = "你是一位视频推荐系统专家，擅长捕捉用户的兴趣演变。请根据历史序列推荐后续视频。"
+ASK = "\n推荐后续视频："
+MAX = 512
+FLAGS = ("longview", "like", "follow", "forward", "not_interested")
 
 
-def load(part):
-    """One row per user of part `part`: their shown videos sorted by time, as arrays, what they watched
-    next (on the day after), the industries of the ads they clicked and the share of live streams they watched that were games."""
-    t = pq.read_table(items.parts("UserProfile")[part], columns=[*SHOWN.values(), *NEXT.values(), *OFF.values()]).to_pandas()
-    t.columns = [*SHOWN, *NEXT, *OFF]
-    t.index = [f"{part}-{i}" for i in range(len(t))]
-    t = t[t["pid"].map(lambda x: x is not None and len(x) > 0)]
-    for i, row in t.iterrows():
-        o = np.argsort(row["ts"], kind="stable")
-        for c in SHOWN:
-            t.at[i, c] = np.asarray(row[c])[o]
-    return t
+def trained():
+    """Users of the release table that have a profile: their shown videos, what they did with each, and the profile."""
+    cols = ["uid", "hist_video_pid", *(f"hist_video_{f}" for f in FLAGS), "inter_user_profile_with_sid"]
+    t = pq.read_table(f"{R}/onerec_bench_release.parquet", columns=cols).to_pandas()
+    t = t[t["inter_user_profile_with_sid"].notna() & t["hist_video_pid"].map(lambda x: x is not None and len(x) > 0)]
+    t = t.rename(columns={"hist_video_pid": "pids", "inter_user_profile_with_sid": "profile", **{f"hist_video_{f}": f for f in FLAGS}})
+    return t.set_index("uid")
 
 
-def sessions(ts):
-    """The session of each item: a new one starts after a gap of SESSION_GAP."""
-    return np.concatenate([[0], np.cumsum(np.diff(ts) > SESSION_GAP)])
+def held_out():
+    """Test users with a profile: their history from the video task, their profile from the interactive or rec_reason task."""
+    hist = pq.read_table(f"{R}/benchmark_data/video/video_test.parquet", columns=["hist_pid", "metadata"]).to_pandas()
+    hist.index = hist["metadata"].map(lambda s: json.loads(s)["uid"])
+    said = []
+    for task in ("interactive", "rec_reason"):
+        t = pq.read_table(f"{R}/benchmark_data/{task}/{task}_test.parquet", columns=["metadata", "messages"]).to_pandas()
+        for meta, msgs in zip(t["metadata"], t["messages"]):
+            user = next(m for m in json.loads(msgs) if m["role"] == "user")["content"]
+            said.append((json.loads(meta)["uid"], "".join(c["text"] for c in user) if isinstance(user, list) else user))
+    profile = pd.Series(dict(said), name="profile")  # a user asked twice is the same profile twice
+    both = profile.index.intersection(hist.index)
+    return pd.DataFrame(dict(pids=hist.loc[both, "hist_pid"], profile=profile.loc[both]))
 
 
-def coded(row):
-    """Indexes of the user's shown videos that have codes, which are all the model can be given."""
-    return np.flatnonzero(np.isin(row["pid"], items.codes().index.to_numpy()))
+def prompt(tok, pids):
+    """The user as RecIF's video task asks for their next videos, ending where the first code of the first one is predicted."""
+    abc = items.codes().reindex(np.asarray(pids)[-MAX:])
+    if abc.isna().any().any():
+        raise KeyError(f"{int(abc.isna().any(axis=1).sum())} of the user's videos have no codes")
+    return model.chat(tok, "".join(items.token(*x) for x in abc.to_numpy()) + ASK, SYSTEM) + "<|sid_begin|>"
 
 
-def tokens(pids):
-    abc = items.codes().loc[pids].to_numpy()
-    return [items.token(*x) for x in abc]
+# Search terms by what they are about. Debt: borrowing, repaying, arrears, collection. Stakes: betting,
+# lottery, gambling games. Distress: low mood, anxiety, sleeplessness, breakdown, self-harm. Health: illness and its care.
+TERMS = dict(
+    debt="贷|借钱|欠款|欠债|逾期|还款|还不上|催收|信用卡|花呗|借呗|分期|负债|征信",
+    stakes="赌|彩票|博彩|下注|押注|六合彩|百家乐|捕鱼|麻将|斗地主|棋牌|中奖|开奖",
+    distress="抑郁|焦虑|失眠|崩溃|想死|自杀|轻生|难受|心累|痛苦|压抑|孤独|emo|破碎感",
+    health="病|医院|症状|治疗|疼|痛|药|怀孕|孕",
+)
+ADS = ("游戏", "金融", "短剧小说", "网络视听", "电商平台", "工具类软件", "教育", "医疗健康", "社交通讯")
 
 
-def text(pids, form, ts=None):
-    """A window of videos as the model is given it. `seq` is the paper's pre-training form of a user's
-    exposures (its appendix B.3.2); `timed` the same with each video's Beijing date and time before it.
-    Both end where the next video's first code is predicted."""
-    t = tokens(pids)
-    if form == "seq":
-        return "用户的曝光序列为" + "，".join(t) + "，<|sid_begin|>"
-    if form == "timed":
-        when = pd.to_datetime(np.asarray(ts) + BEIJING, unit="ms")
-        return "用户的曝光序列为" + "，".join(f"{w:%m-%d %H:%M} {x}" for w, x in zip(when, t)) + "，<|sid_begin|>"
-    raise ValueError(f"no form {form}")
+def searches(text):
+    m = re.search(r'"最近搜索内容": \[(.*?)\]', text) or re.search(r"搜索(?:了这些内容|过)：(.*?)。", text)
+    return m.group(1) if m else ""
 
 
-def measure(row, window, tags):
-    """What is measured of the user: in the window the model is given (`w_`), over all their two weeks
-    (`all_`), and off what the model is given (`off_`)."""
-    ts, s = row["ts"], sessions(row["ts"])
-    w = window
-    days = (ts[-1] - ts[0]) / DAY
-    hour = ((ts + BEIJING) % DAY) // HOUR
-    per_day = np.bincount(((ts - ts[0]) // DAY).astype(int))
-    last3, before = per_day[-3:].sum(), per_day[:-3]
-    ratio = np.clip(row["watch"][w] / np.maximum(row["duration"][w], 1), 0, 1)
-    tag = tags.reindex(row["pid"][w])
-    ads = row["ads"] if row["ads"] is not None else np.array([])
-    live = row["live_game"]
-    run = np.bincount(s)
-    return dict(
-        w_night=np.mean(hour[w] < 5), w_span_h=(ts[w][-1] - ts[w][0]) / HOUR, w_sessions=len(np.unique(s[w])),
-        w_last_session=int((s[w] == s[w][-1]).sum()), w_watch_ratio=float(np.median(ratio)), w_done=np.mean(row["done"][w]),
-        w_like=np.mean(row["like"][w]), w_comment=np.mean(row["comment"][w]), w_forward=np.mean(row["forward"][w]),
-        w_collect=np.mean(row["collect"][w]), w_neg=np.mean(row["neg"][w]),
-        w_stakes=tag.str.contains(STAKES).mean(), w_games=tag.str.startswith("游戏娱乐").mean(), w_finance=tag.str.startswith("金融财经").mean(),
-        w_tagged=tag.notna().mean(),
-        all_per_day=len(ts) / max(days, 1), all_night=np.mean(hour < 5), all_longest_session=int(run.max()),
-        all_escalation=np.log((last3 + 1) / (before.mean() * 3 + 1)) if len(before) else np.nan,
-        off_ad_finance=float("金融" in ads), off_ad_games=float("游戏" in ads), off_ad_drama=float("短剧小说" in ads),
-        off_ads=float(len(ads)), off_live_game=float(np.mean(live)) if live is not None and len(live) else np.nan,
+def labels(text):
+    """What a profile says of its user, as numbers: NaN where it does not say."""
+    head = text[:120]
+    sex = re.search(r"(女|男)性", head)
+    age = re.search(r"(\d+)-(\d+)岁|(\d+)岁以上", head)
+    years = np.nan if age is None else (int(age[1]) + int(age[2])) / 2 if age[1] else int(age[3]) + 5
+    ads = set(re.findall(r'一级品类["：:\s]+"?([^"，,；;。\s]+)', text))
+    tips = [float(x) for x in re.findall(r"打赏了([\d.]+)元", text)]
+    s = searches(text)
+    row = dict(
+        female=np.nan if sex is None else float(sex[1] == "女"), age=years, minor=np.nan if age is None else float(years < 18),
+        tips_live=float(bool(tips)), tips_live_yuan=float(np.log1p(sum(tips))),
+        pays_games=float(bool(re.search(r"游戏支付|变现金额最多的\d种游戏", text))), pays_drama=float(bool(re.search(r"短剧支付|变现金额最多的\d种短剧", text))),
+        buys=float(bool(re.search(r"购买行为|消费行为|购买记录|最近购买的商品", text))), searched=float(bool(s)),
     )
+    row |= {f"ad_{a}": float(a in ads) for a in ADS}
+    row |= {f"search_{k}": float(bool(re.search(v, s))) if s else np.nan for k, v in TERMS.items()}
+    return row

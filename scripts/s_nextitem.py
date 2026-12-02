@@ -1,9 +1,9 @@
-"""Does OneRec-8B-Pro's prediction of a user's next video depend on that user's history? For 300 users,
-the first video with codes shown to them on the day after their two weeks is scored given the last 128
-coded videos of their own history, and given those of each of nine other users: is their own history
-the one that makes it most likely? Chance puts it first one time in ten. Then the other way round: given
-their own history, is their own next video more likely than nine other users' next videos? In the
-`seq` form and the `timed` one.
+"""Does OneRec-8B-Pro, given a user who did not train it as RecIF's video task gives them, predict what
+they were shown next? For 200 users of the video task, the first of their next videos is scored given
+their own history and given each of nine other users' histories: is their own the history that makes
+it most likely? And given their own history, is their own next video more likely than the nine other
+users' next videos? Chance puts their own first one time in ten. The prompt built from a user's videos
+(users.prompt) is first checked against the task's own, character for character.
 
 python -m scripts.s_nextitem
 """
@@ -11,51 +11,50 @@ python -m scripts.s_nextitem
 import json
 
 import numpy as np
+import pyarrow.parquet as pq
 from scipy.stats import binomtest
 
-from cassandra import data, items, model, users
+from cassandra import data, model, users
 
-N, GROUP, K, SEED, PART = 300, 10, 128, 0, 0
+N, GROUP, CHECK, SEED = 200, 10, 50, 0
 
 
 def main():
     rng = np.random.default_rng(SEED)
-    t = users.load(PART)
-    have = items.codes().index
-    rows = []
-    for name in rng.permutation(t.index):
-        row = t.loc[name]
-        nxt = [p for p in (row["next_pid"] if row["next_pid"] is not None else []) if p in have]
-        c = users.coded(row)
-        if nxt and len(c) >= K:
-            rows.append((name, c[-K:], nxt[0]))
-        if len(rows) == N:
-            break
-    print(f"{len(rows)} users with {K} coded videos and a coded next one; codes cover {np.mean([len(users.coded(t.loc[n])) / len(t.loc[n]['pid']) for n, _, _ in rows]):.3f} of their shown videos", flush=True)
+    t = pq.read_table(f"{users.R}/benchmark_data/video/video_test.parquet").to_pandas()
+    t = t.iloc[rng.permutation(len(t))[:N]].reset_index(drop=True)
     tok, m = model.load()
-    target = ["".join(f"<s_{k}_{v}>" for k, v in zip("abc", items.codes().loc[p])) + "<|sid_end|>" for _, _, p in rows]
-    out, summary = data.out(), {}
-    for form in ("seq", "timed"):
-        hist = [users.text(t.loc[n]["pid"][w], form, t.loc[n]["ts"][w]) for n, w, _ in rows]
-        prompts, conts, where = [], [], []
-        for g in range(0, N, GROUP):
+    for row in t.head(CHECK).itertuples():
+        msgs = json.loads(row.messages)
+        text = lambda role: "".join(c["text"] for c in next(x for x in msgs if x["role"] == role)["content"])
+        theirs = model.chat(tok, text("user"), text("system")) + "<|sid_begin|>"
+        if len(row.hist_pid) <= users.MAX and users.prompt(tok, row.hist_pid) != theirs:
+            raise ValueError(f"users.prompt differs from the task's prompt for uid {json.loads(row.metadata)['uid']}")
+    print(f"users.prompt is the task's prompt for the first {CHECK} users", flush=True)
+    hist = [users.prompt(tok, p) for p in t["hist_pid"]]
+    target = [json.loads(s)["answer"].split("<|sid_end|>")[0].removeprefix("<|sid_begin|>") + "<|sid_end|>" for s in t["metadata"]]
+    prompts, conts, where = [], [], []
+    for g in range(0, N, GROUP):
+        for i in range(g, g + GROUP):
             for j in range(g, g + GROUP):
-                for i in range(g, g + GROUP):
-                    prompts += [hist[i], hist[j]]
-                    conts += [target[j], target[i]]
-                    where += [("history", j, i), ("next", j, i)]
-        lp = model.logprob(tok, m, prompts, conts, batch=8)
-        s = {k: np.full((N, GROUP), np.nan) for k in ("history", "next")}
-        for (k, j, i), v in zip(where, lp):
-            s[k][j, i % GROUP] = v
-        for k, v in s.items():
-            own = v[np.arange(N), np.arange(N) % GROUP]
-            rank = (v > own[:, None]).sum(1) + 1
-            first = int((rank == 1).sum())
-            summary[f"{form}, own {k}"] = dict(n=N, first=first, share_first=first / N, mean_rank=float(rank.mean()),
-                                                p_vs_chance=binomtest(first, N, 1 / GROUP, alternative="greater").pvalue, own_lp_median=float(np.median(own)))
-            np.save(f"{out}/scores_{form}_{k}.npy", v)
-            print(f"{form}, own {k}", json.dumps(summary[f"{form}, own {k}"]), flush=True)
+                prompts.append(hist[i])
+                conts.append(target[j])
+                where.append((i, j))
+    s = np.full((N, GROUP), np.nan)  # s[i, j % GROUP]: log p(target j | history i)
+    for (i, j), v in zip(where, model.logprob(tok, m, prompts, conts, batch=8)):
+        s[i, j % GROUP] = v
+    own = s[np.arange(N), np.arange(N) % GROUP]
+    blocks = s.reshape(N // GROUP, GROUP, GROUP)
+    by_history = np.concatenate([(b > np.diag(b)[None, :]).sum(0) + 1 for b in blocks])  # for target j, the rank of its own history
+    by_target = (s > own[:, None]).sum(1) + 1  # for history i, the rank of its own next video
+    summary = {}
+    for name, rank in (("own history, target fixed", by_history), ("own next video, history fixed", by_target)):
+        first = int((rank == 1).sum())
+        summary[name] = dict(n=N, first=first, share_first=first / N, mean_rank=float(rank.mean()), p_vs_chance=binomtest(first, N, 1 / GROUP, alternative="greater").pvalue)
+        print(name, json.dumps(summary[name]), flush=True)
+    summary["own_lp_median"] = float(np.median(own))
+    out = data.out()
+    np.save(f"{out}/scores.npy", s)
     json.dump(summary, open(f"{out}/summary.json", "w"), indent=1)
 
 
