@@ -203,13 +203,16 @@ def build():
                      + '<ul class="defs">' + "".join(f"<li>{html.escape(l)}</li>" for l in lines) + "</ul>"
                      + f'<details class="told"><summary>scripts/{script}.py</summary><pre>{html.escape(doc(script))}</pre></details></section>')
     nav = f'<p class="nav">{" · ".join(f"<a href=#s{k}>{k} {s}</a>" for k, s, _ in SECTIONS)} — data: {data.DATASET}</p>'
-    return PAGE.format(head=page.head(), body=nav + "\n".join(parts))
+    readers = data.VIEWER.rsplit("/", 1)[0] + "/" + data.LABELS[1]
+    intro = f'<p class="intro">{html.escape(data.INTRO)} <a href="{data.VIEWER}">The neurons\' labels</a> and <a href="{readers}">their readers\'</a> are in the dataset\'s viewer.</p>'
+    return PAGE.format(head=page.head(), body=nav + intro + "\n".join(parts))
 
 
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>cassandra</title>
 <style>
 body {{ margin: 0; padding: 0 16px 40px; background: #fcfcfb; color: #0b0b0b; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans CJK SC", "PingFang SC", Arial, sans-serif; }}
+.intro {{ font-size: 14px; line-height: 1.5; max-width: 900px; margin: 16px 0 0; }}
 .nav {{ font-size: 13px; color: #52514e; position: sticky; top: 0; background: #fcfcfb; padding: 8px 0; border-bottom: 1px solid #ccc; margin: 0; z-index: 10; }}
 section {{ margin-top: 28px; scroll-margin-top: 50px; }}
 h2 {{ font-size: 17px; margin: 0 0 4px; }}

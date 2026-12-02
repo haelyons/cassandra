@@ -16,9 +16,10 @@ does not read (s_codebook).
 ## Code
 - `cassandra/` is the core. `scripts/` holds what we run, each named `s_<what>.py`.
 - A script's docstring is its question, then how to run it. Its constants stay in it.
-- `view/` builds one page with Inspect Viz from the HF dataset: one plot to a result, its heading the
-  variable and expression it draws, under it what each variable is and its script's docstring. No other
-  prose. `python -m view.build`, then serve `view/dist/`. That output is never committed; `python -m
+- `view/` builds one page with Inspect Viz from the HF dataset. It opens with one paragraph (`data.INTRO`:
+  what goes in and out of the model, the ground truth, the data, where we look) and a link to the labels
+  in the dataset's viewer; then one plot to a result, its heading the variable and expression it draws,
+  under it what each variable is and its script's docstring. No other prose. `python -m view.build`, then serve `view/dist/`. That output is never committed; `python -m
   view.build space` puts it in the private HF Space `hal2k/cassandra` instead.
 - Used twice, it moves to the core. Anything two scripts compare on has one implementation, in the core.
 - Errors raise, saying what failed. Nothing is caught to carry on, and nothing falls back to a default.
@@ -38,6 +39,8 @@ does not read (s_codebook).
 ## Data
 - A run writes to `~/data/runs/<script>/<run>/`. What it prints and its tables (not activations) go to
   the private HF dataset `hal2k/cassandra-data` as `<script>/<run>/`, through `cassandra/data.py` only.
+- `s_labels` puts each chosen neuron's labels together from the runs; the dataset's card (`data.describe`)
+  opens with `data.INTRO` and offers those tables in its viewer.
 - A table with a row per user (users.parquet) stays on the filesystem: it joins a person's history to
   what their profile says.
 - A gated dataset reaches the machine through `lam fetch`, which resolves the hub's expiring links here.
