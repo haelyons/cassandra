@@ -1,6 +1,6 @@
 """What does each unit write, what reads it, what writes it, and which neurons move with it across users?
 
-For each unit (cassandra/units.py): its output, the vector down_proj writes into the residual stream for an
+For each unit of a set (cassandra/units.py): its output, the vector down_proj writes into the residual stream for an
 activation of 1, as the final norm and the head read it on the 8192 first codes: the TOP it raises most and
 the TOP it lowers most. The TOP neurons of later layers whose gate or up weights, after their layer's norm,
 are most aligned with that output (cosine), and for a neuron the TOP of earlier layers whose outputs are most
@@ -10,10 +10,11 @@ recommendation (s_record) correlates most with the unit's across trained users.
 
 Kept in ~/data/runs/s_circuit/<run>/circuit.json.
 
-python -m scripts.s_circuit
+python -m scripts.s_circuit <set>
 """
 
 import json
+import sys
 
 import numpy as np
 import pandas as pd
@@ -38,7 +39,7 @@ def aligned(vec, mats, layers, top):
 
 
 def main():
-    us = units.every()
+    us = units.SETS[sys.argv[1]]()
     tok, m = model.load()
     L = m.model.layers
     with torch.no_grad():

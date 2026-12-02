@@ -1,13 +1,16 @@
-"""What does each unit respond to, video by video, and at the moment of recommendation? For 600 trained and
-600 held-out users of s_record's run, each given as RecIF's video task gives them (users.prompt), each unit's
-activation (cassandra/units.py) at the last token of every video in the history (its <|sid_end|>) and at
-the end, where the first code of the next video is predicted.
+"""What does each unit of a set (cassandra/units.py: chosen, the chosen neurons and their controls, or readers)
+respond to, video by video, and at the moment of recommendation? For 600 trained and 600 held-out users of
+s_record's run, each given as RecIF's video task gives them (users.prompt), each unit's activation at the last
+token of every video in the history (its <|sid_end|>) and at the end, where the first code of the next video
+is predicted.
 
 Kept in ~/data/runs/s_units/<run>/: items.parquet, a row per user and video (uid, held_out, position, pid,
 first code a, and a column per unit), and end.parquet, a row per user (uid, held_out, a column per unit).
 
-python -m scripts.s_units
+python -m scripts.s_units <set>
 """
+
+import sys
 
 import numpy as np
 import pandas as pd
@@ -24,7 +27,7 @@ def main():
     u = pd.read_parquet(f"{data.of('s_record', RECORD)}/users.parquet")
     pick = np.concatenate([rng.choice(np.flatnonzero(u.held_out == h), EACH, replace=False) for h in (False, True)])
     u = u.iloc[pick].reset_index(drop=True)
-    us = units.every()
+    us = units.SETS[sys.argv[1]]()
     names = [x.name for x in us]
     tok, m = model.load()
     end_id = tok.convert_tokens_to_ids(SID_END)

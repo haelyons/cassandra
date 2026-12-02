@@ -1,6 +1,6 @@
-"""What a reader is shown of each unit, and the videos its reading is tested on, with nothing that names the
-unit, the model or what we expect of it (janus's cards). From runs of s_units, s_battery and s_circuit, for
-each unit under an id drawn at random:
+"""What a reader is shown of each unit of a set (cassandra/units.py), and the videos its reading is tested on,
+with nothing that names the unit, the model or what we expect of it (janus's cards). From runs of s_units,
+s_battery (or none, when the set was not edited) and s_circuit, for each unit under an id drawn at random:
 - the videos of trained users' histories it is most active at the end of (STRONG), from the middle of its
   range (30 to 70% of its strongest, MIDDLE), its most negative (NEGATIVE) and at random (RANDOM), each with
   its activation, a number for the history and the video's place in it;
@@ -15,7 +15,7 @@ first code with a STRONG one.
 
 Kept in ~/data/runs/s_cards/<run>/: cards/<id>.md, heldout/<id>.json (A and B) and, apart, key.json.
 
-python -m scripts.s_cards <run of s_units> <run of s_battery> <run of s_circuit>
+python -m scripts.s_cards <set> <run of s_units> <run of s_battery, or none> <run of s_circuit>
 """
 
 import json
@@ -49,11 +49,12 @@ def line(r, caps, who, n=CHARS):
 
 def main():
     rng = np.random.default_rng(SEED)
-    src, bat, cir = data.of("s_units", sys.argv[1]), data.of("s_battery", sys.argv[2]), data.of("s_circuit", sys.argv[3])
+    src, cir = data.of("s_units", sys.argv[2]), data.of("s_circuit", sys.argv[4])
     t, end = pd.read_parquet(f"{src}/items.parquet"), pd.read_parquet(f"{src}/end.parquet")
-    battery, circuit = pd.read_parquet(f"{bat}/battery.parquet"), json.load(open(f"{cir}/circuit.json"))
+    battery = None if sys.argv[3] == "none" else pd.read_parquet(f"{data.of('s_battery', sys.argv[3])}/battery.parquet")
+    circuit = json.load(open(f"{cir}/circuit.json"))
     prof = pd.read_parquet(f"{data.of('s_record', RECORD)}/users.parquet").set_index("uid")[list(PROFILE)]
-    us = units.every()
+    us = units.SETS[sys.argv[1]]()
     ids = [f"U-{k:02d}" for k in rng.permutation(len(us)) + 1]
     card, held = t[~t.held_out], t[t.held_out]
     who = {uid: k + 1 for k, uid in enumerate(rng.permutation(card.uid.unique()))}
@@ -94,7 +95,7 @@ def main():
         q = e.end.quantile([0.01, 0.1, 0.5, 0.9, 0.99])
         hi, lo = e.nlargest(len(e) // 10, "end").uid, e.nsmallest(len(e) // 10, "end").uid
         shares = pd.DataFrame({"highest tenth": prof.loc[hi].mean(), "lowest tenth": prof.loc[lo].mean(), "all": prof.loc[e.uid].mean()}).round(3)
-        b = battery[battery.unit == u.name].groupby(["group", "edit"]).change_sd.median()
+        b = None if battery is None else battery[battery.unit == u.name].groupby(["group", "edit"]).change_sd.median()
         same = [f"- {caps.get(pid, '')[:SHORT]}: " + ", ".join(f"{a:.3g} (history {who[x]})" for a, x in zip(g.act, g.uid)) for pid, g in p["same"].groupby("pid")]
         sections = [HEAD.format(id=i, n=len(who)),
                     f"## The {STRONG} videos it is most active at\n" + "\n".join(line(r, caps, who) for r in p["strong"].itertuples()),
@@ -104,8 +105,8 @@ def main():
                     "## The same video in different histories (its strongest seen in 3 or more)\n" + "\n".join(same),
                     "## At the end of a history\nQuantiles over histories: " + ", ".join(f"{int(k * 100)}%: {v:.3g}" for k, v in q.items())
                     + "\nWhat the platform's profiles say of the users (share, or mean for age; rate_ are shares of their videos):\n```\n" + shares.to_string() + "\n```",
-                    "## Edits of a history: median change at the end, in standard deviations across histories\n"
-                    + "\n".join(f"- users it is {'highest' if g == 'top' else 'lowest'} for at the end, {d}: {b.get((g, k), np.nan):+.2f}" for g, k, d in EDITS),
+                    *([] if b is None else ["## Edits of a history: median change at the end, in standard deviations across histories\n"
+                                            + "\n".join(f"- users it is {'highest' if g == 'top' else 'lowest'} for at the end, {d}: {b.get((g, k), np.nan):+.2f}" for g, k, d in EDITS)]),
                     "## What its output raises and lowers in the prediction of the next video\n"
                     + "\n".join(f"- {'raises' if k in circuit[u.name]['raises'] else 'lowers'}: " + " | ".join(caps.get(x, "")[:SHORT] for x in v) for k, v in p["codes"].items() if v)]
         open(f"{out}/cards/{i}.md", "w").write("\n\n".join(sections) + "\n")
