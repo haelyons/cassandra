@@ -20,7 +20,7 @@ from scipy.stats import spearmanr
 from cassandra import data, items, model, users
 
 N, BATCH, SEED = 300, 4, 0
-READ = 0.65  # AUC, or Spearman's rho + 0.5
+READ = 0.6  # AUC, or Spearman's rho + 0.5
 PUSH = (-2, -1, 1, 2)
 
 
