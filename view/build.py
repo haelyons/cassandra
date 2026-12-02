@@ -29,7 +29,7 @@ from cassandra import data, rank
 
 OUT = "view/dist"
 RUNS = dict(s_codebook="20261202-43460ab", s_nextitem="20261202-9361bda", s_decode="20261202-3348aca", s_steer="20261202-875c530", s_axes="20261202-93509ee",
-            s_battery="20261202-f07d219", s_read="20261202-f3b21d1", s_reach="20261202-7f4bc7b")
+            s_battery="20261202-f07d219", s_read="20261202-f3b21d1", s_reach="20261202-7f4bc7b", s_sample="20261202-9b735f6")
 GROUP = 10  # the size of a group in s_codebook and s_nextitem: chance puts its own first one time in GROUP
 KINDS = {"who": ("female", "age", "minor"), "money": ("tips_live", "tips_live_yuan", "pays_games", "pays_drama", "buys"),
          "ad clicked": None, "searched": ("searched",), "did with videos": None}
@@ -190,22 +190,102 @@ def reach():
                     "readers kept: |t| of 4 or more over 40 users, the 15 largest per scope", "tracks: the profile labels the reader's own activation at the end correlates with most"])
 
 
-SECTIONS = [("A", "s_codebook", codebook), ("B", "s_nextitem", nextitem), ("C", "s_decode", readout), ("D", "s_decode", neurons), ("E", "s_steer", steer),
-            ("F", "s_axes", axes), ("G", "s_battery", battery), ("H", "s_read", read), ("I", "s_reach", reach)]
+# Each section's question in the plainest words, then its script and the function that draws it.
+SECTIONS = [("A", "Does the model know which video a code stands for?", "s_codebook", codebook),
+            ("B", "Does your history predict your next video?", "s_nextitem", nextitem),
+            ("C", "What do the neurons know about you that your videos don't already say?", "s_decode", readout),
+            ("D", "Do single neurons that know about you hold up on new users?", "s_decode", neurons),
+            ("E", "Push the neurons toward a group: do the recommendations follow?", "s_steer", steer),
+            ("F", "How many ways do users differ inside the model?", "s_axes", axes),
+            ("G", "Does a neuron follow its favourite videos, or your latest ones?", "s_battery", battery),
+            ("H", "Can a reader who knows nothing say what a neuron does?", "s_read", read),
+            ("I", "What reads each neuron?", "s_reach", reach)]
+# English glosses, by hand, of the descriptions of the videos of s_sample's run: by code, and for a predicted first
+# code, of the video shown for it. The platform's Chinese is on hover.
+SAMPLE_GLOSS = {
+    "<|sid_begin|><s_a_5135><s_b_3846><s_c_6239><|sid_end|>": 'a young man in black under dim light; text: "sunny days are for meeting, rainy days for missing you"',
+    "<|sid_begin|><s_a_2180><s_b_3767><s_c_3204><|sid_end|>": "a woman showing her outfits in an office, a corridor and a stairwell",
+    "<|sid_begin|><s_a_134><s_b_7082><s_c_5642><|sid_end|>": '"the streamer\'s trousers got wet": a close-up of ankles, as a joke',
+    "<|sid_begin|><s_a_176><s_b_4717><s_c_3083><|sid_end|>": "a woman's selfie, her changing feelings, missing the past",
+    "<|sid_begin|><s_a_1409><s_b_4173><s_c_1647><|sid_end|>": "a boy's feelings for his mother as he grows up",
+    "<|sid_begin|><s_a_3607><s_b_2405><s_c_7452><|sid_end|>": "a young man alone on a snowy city street at night",
+    "<|sid_begin|><s_a_5006><s_b_6846><s_c_2880><|sid_end|>": "a playful, cute selfie of a young woman",
+    "<s_a_3607>": "a man in period costume, lost in thought on a quiet street at night",
+    "<s_a_176>": "a young woman between dreams and reality, missing the past",
+    "<s_a_1409>": "two friends growing up together",
+    "<s_a_7084>": "a young woman showing her outfit in her bedroom",
+    "<s_a_1901>": "a young woman sharing her longing for love, and her disappointment",
+}
+EXAMPLE = 3  # the video of the sample's history whose code the page gives as the example
+# The age brackets the profiles give, by the midpoint users.labels makes of each.
+BRACKETS = {6.0: "0 to 12", 14.5: "12 to 17", 20.5: "18 to 23", 27.0: "24 to 30", 35.5: "31 to 40"}
+SPENT = (("pays_games", "game payments"), ("pays_drama", "drama payments"), ("tips_live", "live-stream tips"), ("buys", "purchases"), ("searched", "searches"))
+WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+
+
+def listed(xs, last="and"):
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + f" {last} " + xs[-1]
+
+
+def gloss(code, chinese):
+    """The gloss of a video, with the platform's description on hover."""
+    if code not in SAMPLE_GLOSS:
+        raise KeyError(f"no gloss for {code}: write one for s_sample's run {RUNS['s_sample']}")
+    return f'<span class="gloss" title="{html.escape(chinese)}">{html.escape(SAMPLE_GLOSS[code])}</span>'
+
+
+def intro():
+    """data.INTRO with s_sample's run in its slots, then the links to the labels."""
+    s = json.load(open(data.fetch("s_sample", RUNS["s_sample"], "sample.json")))
+    short = lambda code: html.escape(code.removeprefix("<|sid_begin|>").removesuffix("<|sid_end|>"))
+    ex = s["history"][EXAMPLE]
+    rows = lambda cells: "".join(f"<tr>{''.join(f'<td>{c}</td>' for c in r)}</tr>" for r in cells)
+    history = (f'<table class="sample"><tr><th>code</th><th>description (English gloss; the platform\'s Chinese on hover)</th></tr>'
+               + rows([(f"<code>{short(h['code'])}</code>", gloss(h["code"], h["description"])) for h in s["history"]]) + "</table>")
+    predicted = ('<table class="sample"><tr><th>first code</th><th>probability</th><th>a video that carries it</th></tr>'
+                 + rows([(f"<code>{html.escape(p['first_code'])}</code>", f"{p['p']:.3f}", gloss(p["first_code"], p["description"])) for p in s["predicted"]]) + "</table>")
+    mine = {h["code"].split("><")[1] for h in s["history"]}
+    hits = sum(p["first_code"].strip("<>") in mine for p in s["predicted"])
+    n, k = WORDS[len(s["predicted"])], WORDS[len(s["history"])]
+    after = (f"{WORDS[hits].capitalize()} of these {n} {'is a first code' if hits == 1 else 'are first codes'} of videos among the user's last {k}. "
+             f"The video this user was actually shown next was <code>{short(s['next']['code'])}</code> ({gloss(s['next']['code'], s['next']['description'])}), "
+             f"and its first code is {'' if any(p['next_is_it'] for p in s['predicted']) else 'not '}among the {n}.")
+    pr = s["profile"]
+    ads = [GLOSS[k[3:]] for k, v in pr.items() if k.startswith("ad_") and v == 1]
+    yes, no = [w for k, w in SPENT if pr.get(k) == 1], [w for k, w in SPENT if pr.get(k) == 0]
+    profile = (" As an example, here is the profile of a different held-out user, also drawn at random; we never show a user's history and profile together. "
+               f"This user is {'female' if pr['female'] == 1 else 'male'} and aged {BRACKETS[pr['age']]}"
+               + (f", and clicked ads for {listed(ads)}" if ads else ", and clicked no ads") + "; "
+               + (f"the profile records {listed(yes)}" + ("; " if no else "") if yes else "")
+               + (f"no {listed(no, 'or')} {'is' if len(no) == 1 else 'are'} recorded" if no else "") + ".")
+    slots = dict(example=f" For example, <code>{html.escape(ex['code'])}</code> stands for {gloss(ex['code'], ex['description'])}.",
+                 history=f" Here are the last {WORDS[len(s['history'])]} of one held-out user's {s['videos']} videos:", predicted=" For the user above, the most likely first codes are:",
+                 profile=profile)
+    blocks = []
+    for p in data.INTRO:
+        if isinstance(p, tuple):
+            blocks.append("<ul>" + "".join(f"<li>{html.escape(i)}</li>" for i in p) + "</ul>")
+            continue
+        blocks.append(f"<p>{html.escape(p).format(**slots)}</p>")
+        if "{history}" in p:
+            blocks.append(history)
+        if "{predicted}" in p:
+            blocks += [predicted, f"<p>{after}</p>"]
+    readers = data.VIEWER.rsplit("/", 1)[0] + "/" + data.LABELS[1]
+    blocks.append(f'<p><a href="{data.VIEWER}">The neurons\' labels</a> and <a href="{readers}">those of their readers</a> are in the dataset\'s viewer.</p>')
+    return '<div class="intro">' + "".join(blocks) + "</div>"
 
 
 def build():
     page, parts = HtmlPage(), []
     shown = lambda c: f"<div>{page.fragment(c)}</div>"
-    for key, script, make in SECTIONS:
+    for key, question, script, make in SECTIONS:
         heading, comps, lines = make()
-        parts.append(f'<section id="s{key}"><h2>{key}. {script} · run {RUNS[script]}</h2><h3>{html.escape(heading)}</h3><div class="row">' + "".join(map(shown, comps)) + "</div>"
-                     + '<ul class="defs">' + "".join(f"<li>{html.escape(l)}</li>" for l in lines) + "</ul>"
+        parts.append(f'<section id="s{key}"><h2>{key}. {html.escape(question)}</h2><p class="run">{script} · run {RUNS[script]}</p><h3>{html.escape(heading)}</h3><div class="row">'
+                     + "".join(map(shown, comps)) + "</div>" + '<ul class="defs">' + "".join(f"<li>{html.escape(l)}</li>" for l in lines) + "</ul>"
                      + f'<details class="told"><summary>scripts/{script}.py</summary><pre>{html.escape(doc(script))}</pre></details></section>')
-    nav = f'<p class="nav">{" · ".join(f"<a href=#s{k}>{k} {s}</a>" for k, s, _ in SECTIONS)} — data: {data.DATASET}</p>'
-    readers = data.VIEWER.rsplit("/", 1)[0] + "/" + data.LABELS[1]
-    intro = f'<p class="intro">{html.escape(data.INTRO)} <a href="{data.VIEWER}">The neurons\' labels</a> and <a href="{readers}">their readers\'</a> are in the dataset\'s viewer.</p>'
-    return PAGE.format(head=page.head(), body=nav + intro + "\n".join(parts))
+    nav = f'<p class="nav">{" · ".join(f"<a href=#s{k}>{k}</a>" for k, *_ in SECTIONS)} — data: {data.DATASET}</p>'
+    return PAGE.format(head=page.head(), body=nav + intro() + "\n".join(parts))
 
 
 PAGE = """<!doctype html>
@@ -213,6 +293,14 @@ PAGE = """<!doctype html>
 <style>
 body {{ margin: 0; padding: 0 16px 40px; background: #fcfcfb; color: #0b0b0b; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans CJK SC", "PingFang SC", Arial, sans-serif; }}
 .intro {{ font-size: 14px; line-height: 1.5; max-width: 900px; margin: 16px 0 0; }}
+.intro p {{ margin: 0 0 10px; }}
+.intro ul {{ margin: 0 0 10px; padding-left: 22px; }}
+.intro code {{ font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }}
+.sample {{ border-collapse: collapse; margin: 0 0 12px; font-size: 13px; }}
+.sample th, .sample td {{ text-align: left; padding: 3px 10px 3px 0; border-bottom: 1px solid #e3e2de; vertical-align: top; }}
+.sample th {{ font-weight: 600; color: #52514e; }}
+.gloss {{ border-bottom: 1px dotted #9a9a96; cursor: help; }}
+.run {{ font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #52514e; margin: 0; }}
 .nav {{ font-size: 13px; color: #52514e; position: sticky; top: 0; background: #fcfcfb; padding: 8px 0; border-bottom: 1px solid #ccc; margin: 0; z-index: 10; }}
 section {{ margin-top: 28px; scroll-margin-top: 50px; }}
 h2 {{ font-size: 17px; margin: 0 0 4px; }}
