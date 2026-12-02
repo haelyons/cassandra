@@ -2,8 +2,9 @@
 they were shown next? For 200 users of the video task, the first of their next videos is scored given
 their own history and given each of nine other users' histories: is their own the history that makes
 it most likely? And given their own history, is their own next video more likely than the nine other
-users' next videos? Chance puts their own first one time in ten. The prompt built from a user's videos
-(users.prompt) is first checked against the task's own, character for character.
+users' next videos? Chance puts their own first one time in ten. Every user is asked in the same one of
+the task's five phrasings (users.SYSTEM, users.ASK); the history built from a user's videos is first
+checked against the task's own, character for character.
 
 python -m scripts.s_nextitem
 """
@@ -25,12 +26,11 @@ def main():
     t = t.iloc[rng.permutation(len(t))[:N]].reset_index(drop=True)
     tok, m = model.load()
     for row in t.head(CHECK).itertuples():
-        msgs = json.loads(row.messages)
-        text = lambda role: "".join(c["text"] for c in next(x for x in msgs if x["role"] == role)["content"])
-        theirs = model.chat(tok, text("user"), text("system")) + "<|sid_begin|>"
-        if len(row.hist_pid) <= users.MAX and users.prompt(tok, row.hist_pid) != theirs:
-            raise ValueError(f"users.prompt differs from the task's prompt for uid {json.loads(row.metadata)['uid']}")
-    print(f"users.prompt is the task's prompt for the first {CHECK} users", flush=True)
+        user = "".join(c["text"] for c in next(x for x in json.loads(row.messages) if x["role"] == "user")["content"])
+        theirs = user[: user.rindex("<|sid_end|>") + len("<|sid_end|>")]
+        if len(row.hist_pid) <= users.MAX and f"<|im_start|>user\n{theirs}{users.ASK}<|im_end|>" not in users.prompt(tok, row.hist_pid):
+            raise ValueError(f"the history users.prompt gives differs from the task's for uid {json.loads(row.metadata)['uid']}")
+    print(f"users.prompt gives the task's history for the first {CHECK} users", flush=True)
     hist = [users.prompt(tok, p) for p in t["hist_pid"]]
     target = [json.loads(s)["answer"].split("<|sid_end|>")[0].removeprefix("<|sid_begin|>") + "<|sid_end|>" for s in t["metadata"]]
     prompts, conts, where = [], [], []
