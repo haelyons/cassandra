@@ -5,6 +5,7 @@ through the machine's Jupyter server. The filesystem cassandra-<region> is mount
 python -m cassandra.lam up [type]           launches the machine where its type has capacity, then sets it up with node.sh
 python -m cassandra.lam ls                  machines and filesystems
 python -m cassandra.lam run <command>       ships the committed tree, runs <command> in it and prints its log
+python -m cassandra.lam tail <job>                  prints a job's log from the start until it ends
 python -m cassandra.lam fetch <dataset> <file ...>   the machine downloads files of an HF dataset to ~/data/<dataset>/
 python -m cassandra.lam put <local> <remote>
 python -m cassandra.lam get <remote> <local>
@@ -118,16 +119,25 @@ def get(m, remote):
     return r.content
 
 
-def tail(m, job, every=10):
-    """Prints the job's log as it grows, until it has an exit code, and returns that."""
-    shown = 0
+def tail(m, job, every=10, tries=30):
+    """Prints the job's log as it grows, until it has an exit code, and returns that. The job runs on the
+    machine whatever happens here, so a look that the network drops is only taken again, `tries` times in a row at most."""
+    shown, dropped = 0, 0
     while True:
-        done = exists(m, f"spool/out/{job}.code")
-        if exists(m, f"spool/out/{job}.log"):
-            log = get(m, f"spool/out/{job}.log")
-            sys.stdout.write(log[shown:].decode(errors="replace"))
-            sys.stdout.flush()
-            shown = len(log)
+        try:
+            done = exists(m, f"spool/out/{job}.code")
+            log = get(m, f"spool/out/{job}.log") if exists(m, f"spool/out/{job}.log") else b""
+        except httpx.TransportError as e:
+            dropped += 1
+            if dropped > tries:
+                raise RuntimeError(f"lost the machine {tries} times running; job {job} may still be running: lam tail {job}") from e
+            print(f"[lam: {type(e).__name__} reading job {job}, looking again]", file=sys.stderr, flush=True)
+            time.sleep(every)
+            continue
+        dropped = 0
+        sys.stdout.write(log[shown:].decode(errors="replace"))
+        sys.stdout.flush()
+        shown = len(log)
         if done:
             return int(get(m, f"spool/out/{job}.code"))
         time.sleep(every)
@@ -222,6 +232,8 @@ def main():
         sys.exit(run(" ".join(args)))
     if cmd == "fetch":
         sys.exit(fetch(args[0], args[1:]))
+    if cmd == "tail":
+        sys.exit(tail(need(), args[0]))
     if cmd == "put":
         put(need(), args[1], open(args[0], "rb").read())
     elif cmd == "get":
