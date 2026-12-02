@@ -3,6 +3,8 @@
 A neuron is one of the 12288 inputs to a layer's down_proj: silu(gate_proj(x)) * up_proj(x).
 """
 
+import json
+
 import numpy as np
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -14,6 +16,17 @@ def load(name=MODEL):
     tok = AutoTokenizer.from_pretrained(name)
     model = AutoModelForCausalLM.from_pretrained(name, dtype=torch.bfloat16, device_map="cuda", attn_implementation="sdpa").eval()
     return tok, model
+
+
+def embeddings(name=MODEL):
+    """The input embedding matrix alone (vocab x 4096), read from the checkpoint without the rest of the model."""
+    from huggingface_hub import hf_hub_download
+    from safetensors import safe_open
+
+    key = "model.embed_tokens.weight"
+    index = json.load(open(hf_hub_download(name, "model.safetensors.index.json")))
+    with safe_open(hf_hub_download(name, index["weight_map"][key]), "pt") as f:
+        return f.get_tensor(key)
 
 
 def chat(tok, user, system=None):
@@ -49,6 +62,28 @@ def logprob(tok, model, prompts, continuations, batch=16):
             lp = torch.log_softmax(model.lm_head(h[j, len(p) - 1 : len(p) + len(c) - 1]).float(), -1)
             out[i] = lp.gather(1, torch.tensor(c).cuda()[:, None]).sum().item()
     return out
+
+
+class Edit:
+    """Within `with`, each layer in `add` has the vector given added to its neurons at the last position of every row."""
+
+    def __init__(self, model, add):
+        self.model, self.add = model, add
+
+    def __enter__(self):
+        def hook(v):
+            def edit(mod, args):
+                x = args[0].clone()
+                x[:, -1] += v.to(x.dtype)
+                return (x,)
+            return edit
+
+        self.handles = [self.model.model.layers[l].mlp.down_proj.register_forward_pre_hook(hook(v)) for l, v in self.add.items()]
+        return self
+
+    def __exit__(self, *exc):
+        for h in self.handles:
+            h.remove()
 
 
 class Neurons:

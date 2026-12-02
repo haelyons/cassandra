@@ -23,6 +23,14 @@ def out():
     return d
 
 
+def of(script, name):
+    """The directory of an earlier run of `script`, which must be there."""
+    d = os.path.expanduser(f"~/data/runs/{script}/{name}")
+    if not os.path.isdir(d):
+        raise FileNotFoundError(f"no run {name} of {script} at {d}")
+    return d
+
+
 def upload(src, dst):
     """Sends directory `src` to <dataset>/<dst> in one commit. The token is put in by the network proxy."""
     api = HfApi(token="proxy-injected")
