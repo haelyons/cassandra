@@ -82,7 +82,7 @@ def main():
         top, opp = s.nlargest(TOP, "mean"), s.nsmallest(OPPOSITE, "mean")
         acts = t[t.pid.isin(top.index.union(opp.index))].groupby("pid")[name].apply(lambda x: r4(x.head(KEEP)))
         reel = lambda d: [dict(pid=int(p), code=[int(v) for v in codes.loc[p]], mean=round(float(m), 4), n=int(k), acts=acts[p]) for p, m, k in d.itertuples()]
-        m = t.groupby("a")[name].mean().reindex(range(8192)).to_numpy()
+        m = t.groupby("a")[name].mean().reindex(range(8192)).to_numpy(dtype=float, copy=True)
         m[~seen] = np.nan
         rho = spearmanr(m[seen], m[seen][near].mean(1)).statistic
         best = []
