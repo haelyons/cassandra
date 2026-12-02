@@ -23,7 +23,8 @@ does not read (s_codebook).
   in the plainest words, its heading the variable and expression it draws, under it what each variable is
   and its script's docstring. No other prose. `python -m view.build`, then serve `view/dist/`. That output
   is never committed; `python -m view.build space` puts it in the public HF Space `hal2k/cassandra`.
-- `README.md` holds the links to the Space and the dataset and where the question came from; nothing else.
+- `README.md` holds the AI-DECLARATION badge, the links to the Space and the dataset, and where the
+  question came from; nothing else.
   The code is under the MIT license (`LICENSE`).
 - Used twice, it moves to the core. Anything two scripts compare on has one implementation, in the core.
 - Errors raise, saying what failed. Nothing is caught to carry on, and nothing falls back to a default.
