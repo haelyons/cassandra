@@ -1,0 +1,13 @@
+[project]
+name = "cassandra"
+version = "0"
+requires-python = ">=3.11"
+# What runs here and on a machine. A machine also has torch and transformers (cassandra/node.sh).
+dependencies = ["httpx", "huggingface_hub", "numpy", "pandas", "pyarrow", "scikit-learn", "scipy"]
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["cassandra"]

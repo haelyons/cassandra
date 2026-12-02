@@ -1,0 +1,40 @@
+# cassandra
+
+What does a short-video recommender represent about the people it serves? OneRec-8B-Pro, Kuaishou's
+open generative recommender (Qwen3-8B, further trained on about 130B tokens that include the behaviour
+of about 20M Kuaishou users), is read one MLP neuron at a time while it reads real users' histories:
+OpenOneRec/Explorer_LLM_Rec_Competition, anonymous Kuaishou users, every video shown to them over two
+weeks with its time, how long they watched and what they did.
+
+## Output
+- Code and data only. No specs, plans, reports, figures or tables in the repo.
+- The repo describes only what exists. No TODOs or planned work.
+- No smoke tests or test suites. Run the real thing and fix what breaks.
+
+## Code
+- `cassandra/` is the core. `scripts/` holds what we run, each named `s_<what>.py`.
+- A script's docstring is its question, then how to run it. Its constants stay in it.
+- Used twice, it moves to the core. Anything two scripts compare on has one implementation, in the core.
+- Errors raise, saying what failed. Nothing is caught to carry on, and nothing falls back to a default.
+- Structured data are dataclasses, not dicts handed between functions.
+- Comments say why, not what.
+
+## Runs
+- Machines are Lambda Cloud's, driven by `cassandra/lam.py`. From here only HTTPS to host names gets
+  out, so there is no SSH: a machine boots `cassandra/boot.sh`, which runs what is put in its spool,
+  and files move through the machine's Jupyter server.
+- One machine at a time, named `cassandra`. `python -m cassandra.lam down` when it is idle.
+- `lam run` ships only a clean committed tree, and names the run `<date>-<commit>`.
+- The filesystem `cassandra-<region>` is mounted at `~/data` and outlives the machine: the model, the
+  dataset and every run's activations stay there.
+- The next commit message carries the run's evidence and names the commit that ran.
+
+## Data
+- A run writes to `~/data/runs/<script>/<run>/`. What it prints and its tables (not activations) go to
+  the HF dataset `hal2k/cassandra-data` as `<script>/<run>/`, through `cassandra/data.py` only.
+
+## Limits
+- Never print credentials. The Lambda and Hugging Face keys are put into requests by this
+  container's network proxy; no file or variable here holds them.
+- Spend limit: $500 without asking.
+- Users are anonymous rows. A behaviour variable is named by what it measures, never by a diagnosis.

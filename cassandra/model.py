@@ -1,0 +1,75 @@
+"""OneRec-8B-Pro on the machine's GPU: how likely it finds a text, and what its MLP neurons do while it reads.
+
+A neuron is one of the 12288 inputs to a layer's down_proj: silu(gate_proj(x)) * up_proj(x).
+"""
+
+import numpy as np
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+MODEL = "OpenOneRec/OneRec-8B-pro"
+
+
+def load(name=MODEL):
+    tok = AutoTokenizer.from_pretrained(name)
+    model = AutoModelForCausalLM.from_pretrained(name, dtype=torch.bfloat16, device_map="cuda", attn_implementation="sdpa").eval()
+    return tok, model
+
+
+def chat(tok, user):
+    """`user` as the model's chat template puts it, ready for the answer, not thinking."""
+    return tok.apply_chat_template([dict(role="user", content=user)], tokenize=False, add_generation_prompt=True, enable_thinking=False)
+
+
+def ids(tok, text):
+    return tok(text, add_special_tokens=False)["input_ids"]
+
+
+def padded(rows, pad, left=False):
+    """Ids and mask for lists of ids, padded on the right, or on the left so that every row ends at -1."""
+    n = max(map(len, rows))
+    fill = lambda r, v: [v] * (n - len(r)) + r if left else r + [v] * (n - len(r))
+    return torch.tensor([fill(r, pad) for r in rows]).cuda(), torch.tensor([fill([1] * len(r), 0) for r in rows]).cuda()
+
+
+@torch.no_grad()
+def logprob(tok, model, prompts, continuations, batch=16):
+    """Sum of log p(continuation token | all before it), for each prompt and its continuation."""
+    rows = [(ids(tok, p), ids(tok, c)) for p, c in zip(prompts, continuations)]
+    out = np.zeros(len(rows))
+    order = np.argsort([len(p) + len(c) for p, c in rows])
+    for k in range(0, len(rows), batch):
+        idx = order[k : k + batch]
+        x, mask = padded([rows[i][0] + rows[i][1] for i in idx], tok.pad_token_id)
+        h = model.model(input_ids=x, attention_mask=mask).last_hidden_state
+        for j, i in enumerate(idx):
+            p, c = rows[i]
+            # Only the continuation's positions go through the 176k-wide head: all of them would not fit.
+            lp = torch.log_softmax(model.lm_head(h[j, len(p) - 1 : len(p) + len(c) - 1]).float(), -1)
+            out[i] = lp.gather(1, torch.tensor(c).cuda()[:, None]).sum().item()
+    return out
+
+
+class Neurons:
+    """Runs the model and keeps the neurons of `layers` at given positions of each row."""
+
+    def __init__(self, model, layers):
+        self.model, self.layers = model, layers
+
+    @torch.no_grad()
+    def __call__(self, x, mask, where, **kw):
+        """`where` (rows, k) are positions in `x`. Returns the model's output and, by layer, (rows, k, 12288) float16."""
+        kept, rows = {}, torch.arange(len(x), device=x.device)[:, None]
+
+        def hook(l):
+            def keep(mod, args):
+                kept[l] = args[0][rows, where].to(torch.float16)
+            return keep
+
+        handles = [self.model.model.layers[l].mlp.down_proj.register_forward_pre_hook(hook(l)) for l in self.layers]
+        try:
+            out = self.model(input_ids=x, attention_mask=mask, **kw)
+        finally:
+            for h in handles:
+                h.remove()
+        return out, kept
