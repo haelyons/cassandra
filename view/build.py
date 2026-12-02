@@ -8,6 +8,7 @@ of a unit predict it on videos it has not seen (s_read), and which later neurons
 
 python -m view.build [dir]            writes index.html to dir, view/dist by default, from the runs of RUNS in the HF dataset
 python -m http.server -d view/dist    serves it on http://localhost:8000
+python -m view.build space            puts it in the HF Space instead (cassandra/data.py)
 
 One Inspect Viz HtmlPage. The data is inline; the scripts come from cdn.jsdelivr.net.
 """
@@ -229,6 +230,9 @@ h3 {{ font: 600 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; margi
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["space"]:
+        data.publish(build())
+        sys.exit(print(f"https://huggingface.co/spaces/{data.SPACE}"))
     out = sys.argv[1] if len(sys.argv) > 1 else OUT
     os.makedirs(out, exist_ok=True)
     with open(f"{out}/index.html", "w") as f:

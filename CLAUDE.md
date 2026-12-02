@@ -18,7 +18,8 @@ does not read (s_codebook).
 - A script's docstring is its question, then how to run it. Its constants stay in it.
 - `view/` builds one page with Inspect Viz from the HF dataset: one plot to a result, its heading the
   variable and expression it draws, under it what each variable is and its script's docstring. No other
-  prose. `python -m view.build`, then serve `view/dist/`. That output is never committed.
+  prose. `python -m view.build`, then serve `view/dist/`. That output is never committed; `python -m
+  view.build space` puts it in the private HF Space `hal2k/cassandra` instead.
 - Used twice, it moves to the core. Anything two scripts compare on has one implementation, in the core.
 - Errors raise, saying what failed. Nothing is caught to carry on, and nothing falls back to a default.
 - Structured data are dataclasses, not dicts handed between functions.
