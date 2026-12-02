@@ -16,8 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from cassandra import data
 
 MODEL, EACH, WORKERS, TIMEOUT = "claude-opus-5-5", 30, 4, 900
-ASK = """Below are descriptions of short videos, in Chinese, each written by a model that watched the video.
-Gloss each one in plain English, in one or two sentences of at most 35 words: what is on screen and what
+ASK = """Below are descriptions of short videos, in Chinese. Gloss each one in plain English, in one or two sentences of at most 35 words: what is on screen and what
 happens, with any text shown on screen translated in quotes. Leave out the closing remark on whom the video
 appeals to. Reply with only a JSON object from each number to its gloss: {"1": "...", "2": "..."}
 

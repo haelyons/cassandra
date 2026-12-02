@@ -1,6 +1,6 @@
 """What does the reel a neuron fires at most look like, and what does the neuron do over one person's scroll?
-RecIF holds no frame of any video: the model reads a video as its three codes, and we can read it only by its
-dense caption, which the platform wrote from the video. For each neuron of units.CHOSEN and each of its readers
+RecIF holds no frame of any video: the model reads a video as its three codes, and we can read it only by the
+caption RecIF gives it (pid2caption's dense_caption). For each neuron of units.CHOSEN and each of its readers
 (units.READERS), from s_units' recordings at the last token of every video of 1200 histories:
 - its reels: the TOP videos of highest mean activation over the histories they are in, and the OPPOSITE of
   lowest, each with its codes, its activation in each history it is in (KEEP at most) and its caption;
