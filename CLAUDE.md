@@ -17,16 +17,17 @@ does not read (s_codebook).
 ## Code
 - `cassandra/` is the core. `scripts/` holds what we run, each named `s_<what>.py`.
 - A script's docstring is its question, then how to run it. Its constants stay in it.
-- `view/` builds two pages from the HF dataset. `index.html`, with Inspect Viz, opens with `data.INTRO` (what
-  goes in and out of the model, the ground truth, the data, where we look), with a run of `s_sample` in its
-  slots, the links to the labels in the dataset's viewer and a link to the reels page; then one plot to a
-  result, titled by its question in the plainest words, its heading the variable and expression it draws,
-  under it what each variable is and its script's docstring. No other prose. `reels.html` (`view/reels.py`)
-  shows each chosen neuron through the videos it fires at most, as their captions glossed (`s_reel`,
-  `s_gloss`), with one user's history on each pole, its readers and its first codes, and the docstrings of
-  its scripts. Both follow the system's light or dark theme until a reader picks one. `python -m view.build`,
-  then serve `view/dist/`. That output is never committed; `python -m view.build space` puts it in the public
-  HF Space `hal2k/cassandra`.
+- `view/` builds pages from the HF dataset as gauntlet's are (haelyons/gauntlet, `gauntlet/view.py`), from
+  `view/page.py`: every heading a plain sentence saying what a row, point, bar or line is, Altair's charts
+  drawn by vega-embed, tables, and the system's light or dark theme until a reader picks one. `index.html`
+  opens with a sentence, then `data.INTRO` (what goes in and out of the model, the ground truth, the data,
+  where we look) with a run of `s_sample` in its slots, the links to the labels in the dataset's viewer and to
+  the reels pages, and a table of the questions; then one plot to a result under its question in the
+  plainest words, and at the foot each script's docstring. `reels.html` (`view/reels.py`) is a table of the
+  chosen neurons, and a page for each shows it through the videos it fires at most, their captions glossed
+  (`s_reel`, `s_gloss`), with one user's history on each pole, its readers and its first codes.
+  `python -m view.build`, then serve `view/dist/`. That output is never committed;
+  `python -m view.build space` puts it in the public HF Space `hal2k/cassandra`.
 - `README.md` holds the AI-DECLARATION badge, the links to the Space and the dataset, and where the
   question came from; nothing else.
   The code is under the MIT license (`LICENSE`).

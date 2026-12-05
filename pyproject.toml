@@ -3,7 +3,7 @@ name = "cassandra"
 version = "0"
 requires-python = ">=3.11"
 # What runs here. A machine has an environment of its own, with torch and transformers (cassandra/node.sh).
-dependencies = ["httpx", "huggingface_hub", "inspect-viz", "numpy", "pandas", "pyarrow", "scikit-learn", "scipy"]
+dependencies = ["altair", "httpx", "huggingface_hub", "numpy", "pandas", "pyarrow", "scikit-learn", "scipy"]
 
 [build-system]
 requires = ["setuptools"]

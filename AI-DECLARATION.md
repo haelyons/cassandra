@@ -12,5 +12,6 @@ This format is based on [AI-DECLARATION.md](https://ai-declaration.md/en/0.1.2).
   dataset, the page's wording, making the Space public).
 - The neuron labels in the dataset (s_read, s_labels) were written by Claude in bare sessions without tools,
   from plain recorded data, and are scored against videos those sessions did not see.
-- The English glosses of the platform's Chinese descriptions on the page (view/build.py) and of the captions on the
-  reels page (scripts/s_gloss.py) are Claude's translations.
+- The English glosses of the platform's Chinese descriptions on the first page (view/build.py) and of the captions
+  on the reels pages (scripts/s_gloss.py) are Claude's translations.
+- The pages are laid out as the author's gauntlet pages are, which the author chose; Claude ported them.
