@@ -6,7 +6,7 @@ labels of the neurons in the dataset's viewer, and the pages view/ builds from t
 import os
 import sys
 
-from huggingface_hub import CommitOperationAdd, HfApi, hf_hub_download
+from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi, hf_hub_download
 
 DATASET = "hal2k/cassandra-data"
 SPACE = "hal2k/cassandra"
@@ -76,11 +76,14 @@ def upload(src, dst):
 
 
 def publish(pages):
-    """Puts every file of directory `pages` in the Space, in one commit, and makes the Space public. The token is put
-    in by the network proxy."""
+    """Makes the Space hold the files of directory `pages` and its card, in one commit, and makes it public: a page an
+    earlier build wrote and this one does not is deleted. The token is put in by the network proxy."""
     api = HfApi(token="proxy-injected")
     api.create_repo(SPACE, repo_type="space", space_sdk="static", exist_ok=True)
-    files = [CommitOperationAdd("README.md", CARD.encode())] + [CommitOperationAdd(f, f"{pages}/{f}") for f in sorted(os.listdir(pages))]
+    built = sorted(os.listdir(pages))
+    gone = set(api.list_repo_files(SPACE, repo_type="space")) - set(built) - {"README.md", ".gitattributes"}
+    files = ([CommitOperationAdd("README.md", CARD.encode())] + [CommitOperationAdd(f, f"{pages}/{f}") for f in built]
+             + [CommitOperationDelete(f) for f in sorted(gone)])
     api.create_commit(SPACE, files, commit_message="the pages as view/build.py builds them", repo_type="space")
     api.update_repo_settings(SPACE, private=False, repo_type="space")
 
