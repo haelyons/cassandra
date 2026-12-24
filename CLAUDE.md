@@ -17,17 +17,26 @@ does not read (s_codebook).
 ## Code
 - `cassandra/` is the core. `scripts/` holds what we run, each named `s_<what>.py`.
 - A script's docstring is its question, then how to run it. Its constants stay in it.
-- `view/` builds pages from the HF dataset as gauntlet's are (haelyons/gauntlet, `gauntlet/view.py`), from
-  `view/page.py`: every heading a plain sentence saying what a row, point, bar or line is, Altair's charts
-  drawn by vega-embed, tables, and the system's light or dark theme until a reader picks one. `index.html`
-  opens with a sentence, then `data.INTRO` (what goes in and out of the model, the ground truth, the data,
-  where we look) with a run of `s_sample` in its slots, the links to the labels in the dataset's viewer and to
-  the reels pages, and a table of the questions; then one plot to a result under its question in the
-  plainest words, and at the foot each script's docstring. `reels.html` (`view/reels.py`) is a table of the
-  chosen neurons, and a page for each shows it through the videos it fires at most, their captions glossed
-  (`s_reel`, `s_gloss`), with one user's history on each pole, its readers and its first codes.
-  `python -m view.build`, then serve `view/dist/`. That output is never committed;
-  `python -m view.build space` puts it in the public HF Space `hal2k/cassandra`.
+- `view/` builds pages from the HF dataset as Styx's are (haelyons/styx, `view/`), from `view/page.py`: Altair's charts
+  drawn by vega-embed, tables, and the system's light or dark theme until a reader picks one. `view/labels.py` holds the
+  runs the pages read and how a profile label is named; `view/charts.py` the charts; `view/sources.py` every work the
+  pages show or cite; and a file each the pages. `index.html` is an opening, a site map and a few figures lifted from the
+  other pages (`Page.lift`), which hold every figure once: how recommenders and OneRec-8B-Pro are built (`model.html`),
+  semantic IDs and next video prediction (`codes.html`), profile labels read from neurons (`profiles.html`), steering
+  (`steering.html`), and the twelve neurons (`neurons.html`), with the runs (`runs.html`) and a page for each of the twelve
+  (`reels-*.html`, `view/neuron.py`) as appendices.
+- Words on a page are written by Styx's `styx-prose` skill (haelyons/styx, `.claude/skills/styx-prose`), whose `prose.py
+  check` lists what an edit moved in a claim. The number, the extreme or the "all" of a result is computed from the data;
+  where a sentence names which one, an `assert` beside it stops the build if the data changes that. The words used are:
+  semantic ID (a video's three codes), first code, history, training and held-out users, profile label, the end of the prompt
+  (the last token, where the next video's first code is predicted), downstream neuron (one of a later layer that a chosen
+  neuron moves), and blind reader (a Claude session given one neuron's data).
+- A diagram by others is shown only where its licence allows it, whole or with the change named, with its authors, figure,
+  licence and link beneath it. It is downloaded at build from where it was published and checked against a hash, never
+  committed.
+- `python -m view.build`, then serve `view/dist/`; `python -m view.build space` puts the pages in the public HF Space
+  `hal2k/cassandra`. That output is never committed. On a machine without the network proxy, `HF_TOKEN` holds a token that
+  reads the private dataset, and writes the Space.
 - `README.md` holds the AI-DECLARATION badge, the links to the Space and the dataset, and where the
   question came from; nothing else.
   The code is under the MIT license (`LICENSE`).
